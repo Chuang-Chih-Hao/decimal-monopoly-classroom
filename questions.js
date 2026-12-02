@@ -104,7 +104,7 @@ function create(kind,i){
     ['包含休息的平均速率須把休息時間計入總時間。',true,'average','平均速率用總距離除以全部經過時間'],
     ['不同速率單位可以不換算，直接比較數字。',false,'compare','必須先換成同一單位']
    ];
-   const [statement,truth,skill,steps]=cases[(j+i+c)%cases.length];
+   const [statement,truth,skill,steps]=cases[(j+Math.floor((i%5)/2)+c)%cases.length];
    // 加入不同數字的應用判斷，避免同類是非題只有文字重複。
    const numerical=j%2===1;
    const claim=v+(truth?0:2);
