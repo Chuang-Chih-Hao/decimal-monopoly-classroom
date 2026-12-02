@@ -2,11 +2,11 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {SimpleCalculator}=require('../public/scratchpad.js');
-test('v2.2.0 計算紙的簡易計算機支援小數、四則運算與圓周率 3.14',()=>{
+test('v3.0.0 計算紙支援小數、四則運算與 60 換算捷徑',()=>{
   const calc=new SimpleCalculator();
   assert.equal(calc.display,'0');
-  for(const key of ['1','2','.','5','×','π','='])calc.press(key);
-  assert.equal(calc.display,'39.25');
+  for(const key of ['1','2','.','5','×','60','='])calc.press(key);
+  assert.equal(calc.display,'750');
   calc.press('AC');
   for(const key of ['9','−','4','='])calc.press(key);
   assert.equal(calc.display,'5');

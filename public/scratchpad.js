@@ -36,8 +36,8 @@
         else {const next=this.display.slice(0,-1);this.display=next===''||next==='-'?'0':next;}
       }else if(key==='±'){
         if(this.display!=='0')this.display=this.display.startsWith('-')?this.display.slice(1):'-'+this.display;
-      }else if(key==='π'){
-        this.display='3.14';this.fresh=false;
+      }else if(key==='60'){
+        this.display='60';this.fresh=false;
       }else if(['+','−','×','÷'].includes(key)){
         const current=Number(this.display);
         if(this.operator!==null&&this.stored!==null&&!this.fresh){
@@ -62,7 +62,7 @@
   let ready=false,activeKey=null,open=false,tool='pen',color='#265b82';
   let strokes=[],currentStroke=null,canvas=null,context=null;
   const calculator=new SimpleCalculator();
-  const buttonKeys=['AC','⌫','÷','×','7','8','9','−','4','5','6','+','1','2','3','=','±','0','.','π'];
+  const buttonKeys=['AC','⌫','÷','×','7','8','9','−','4','5','6','+','1','2','3','=','±','0','.','60'];
 
   function drawStroke(stroke,width,height){
     const points=stroke.points;if(!points?.length)return;

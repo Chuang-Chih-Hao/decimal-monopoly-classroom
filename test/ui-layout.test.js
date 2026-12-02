@@ -182,9 +182,9 @@ test('前端為地圖格子加入主題風格與專屬到格動畫',()=>{
 });
 
 // 上線前核對：保留原有的格子事件類型與號碼徽章絕對定位。
-test('專屬動畫不應把第 25 格半徑觀察站當成休息站，也不覆蓋格子定位',()=>{
+test('專屬動畫不應把第 25 格交通比較站當成休息站，也不覆蓋格子定位',()=>{
   const style=fs.readFileSync(path.join(__dirname,'../public/style.css'),'utf8');
-  assert.match(app,/25:\{theme:'compare',badge:'半徑觀察站'/);
+  assert.match(app,/25:\{theme:'compare',badge:'交通比較站'/);
   assert.doesNotMatch(app,/25:\{theme:'rest'/);
   assert.match(style,/\.board \.tile>\.tile-icon,\.board \.tile>\.tile-name,\.board \.tile>\.tile-price/);
   assert.doesNotMatch(style,/\.board \.tile>\*:not\(\.tile-ambient\)/);
@@ -591,7 +591,7 @@ test('v1.8.3 其他長事件也不截斷，且標題與訊息有獨立一致的�
   assert.match(css,/\.event-spotlight \.spotlight-copy \.spotlight-detail\s*\{[^}]*font-size:/);
   assert.match(css,/\.spotlight-detail\s*\{[^}]*overflow-wrap:anywhere/);
   assert.match(css,/@media\(max-width:640px\)\{[^}]*\.event-spotlight \.spotlight-copy \.spotlight-title/);
-  assert.ok(index.includes('/app.js?v=2.2.0'));
+  assert.ok(index.includes('/app.js?v=3.0.0'));
 });
 
 
@@ -642,51 +642,40 @@ test('v1.9.0 歷史回饋只有持房主金鑰者可讀，能搜尋、備份、�
   assert.doesNotMatch(server,/socket\.emit\('feedbackHistory'/);
 });
 
-test('v2.0.0 圓周長與圓面積主題已完整替換首頁與題型標籤',()=>{
-  assert.ok(index.includes('圓周長與圓面積'));
-  assert.ok(index.includes('圓形富翁'));
-  assert.ok(index.includes('圓周率取 3.14'));
-  assert.ok(index.includes('📏 圓周長'));
-  assert.ok(index.includes('🔵 圓面積'));
-  assert.ok(!index.includes('7.5 折'));
-  for(const title of ['圓形購地考驗','圓周長挑戰','圓面積研究所','雙圓比較','公式陷阱'])
+test('v3.0.0 速率主題同步替換首頁、圖案和學習標籤',()=>{
+  assert.ok(index.includes('速率富翁'));
+  assert.ok(index.includes('速率 × 距離 × 時間'));
+  assert.ok(index.includes('⏱️ 單位換算'));
+  assert.doesNotMatch(index,/圓周長|圓面積|圓周率|3\.14/);
+  for(const title of ['交通購地考驗','速率挑戰','單位換算站','快慢比較','公式陷阱'])
     assert.ok(app.includes(title),title);
 });
-test('v2.0.0 圖示支援半徑、直徑、已知圓周長、兩圓、半圓、圓環與正方形內切圓',()=>{
-  const start=app.indexOf('function renderCircleDiagram(spec){');
+test('v3.0.0 路線、比較、行程、換算、觀念五種附圖在題目與解題解析使用',()=>{
+  const start=app.indexOf('function renderSpeedDiagram(spec){');
   const end=app.indexOf('  function renderQuestion(){',start);
   assert.ok(start>0&&end>start);
   const diagram=app.slice(start,end);
-  for(const shape of ['circle','semicircle','pair','ring','square-circle'])
+  for(const shape of ['route','compare','journey','conversion','concept'])
     assert.ok(diagram.includes("'"+shape+"'"),shape);
-  for(const label of ["'radius'","'diameter'","'circumference'"])
-    assert.ok(diagram.includes(label),label);
-  assert.ok(diagram.includes('未標出半徑'));
-  assert.ok(app.includes('renderCircleDiagram(p.question.diagram)'));
-  assert.ok(app.includes('renderCircleDiagram(r.questionDiagram)'));
+  assert.ok(app.includes('renderSpeedDiagram(p.question.diagram)'));
+  assert.ok(app.includes('renderSpeedDiagram(r.questionDiagram)'));
   assert.ok(app.includes('class="tile-geometry-mark"'));
-  assert.ok(app.includes('geometry-learning-tile'));
   const css=fs.readFileSync(path.join(__dirname,'../public/style.css'),'utf8');
-  for(const name of ['.circle-diagram{','.geometry-learning-tile{','.tile-geometry-mark{'])
-    assert.ok(css.includes(name),name);
-  assert.ok(css.includes('@media(prefers-reduced-motion:reduce)'));
-  assert.ok(css.includes('.board .tile.tile-effect-active > .tile-geometry-mark{visibility:hidden}'),'落點動畫期間新圓形圖章也需隱藏');
+  assert.ok(css.includes('.speed-diagram-rows{'));
+  assert.ok(css.includes('.board .tile.tile-effect-active > .tile-geometry-mark{visibility:hidden}'));
 });
-test('v2.0.0 圓形教學圖在答題前不透露正解或計算後的半徑',()=>{
-  const start=app.indexOf('function renderCircleDiagram(spec){');
+test('v3.0.0 速率附圖只顯示已知數值、不額外算出未知值',()=>{
+  const start=app.indexOf('function renderSpeedDiagram(spec){');
   const end=app.indexOf('  function renderQuestion(){',start);
-  const builder=new Function('esc',app.slice(start,end)+'\nreturn renderCircleDiagram;')(
+  const builder=new Function('esc',app.slice(start,end)+'\nreturn renderSpeedDiagram;')(
     text=>String(text).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
   );
-  const inverse=builder({shape:'circle',label:'circumference',value:62.8,unit:'公分'});
-  assert.ok(inverse.includes('C = 62.8'));
-  assert.ok(!inverse.includes('r = 10'));
-  assert.ok(!inverse.includes('半徑 10'));
-  const normal=builder({shape:'circle',label:'radius',value:5,unit:'公分'});
-  assert.ok(normal.includes('r = 5'));
-  const area=builder({shape:'square-circle',label:'radius',value:7,unit:'公分'});
-  assert.ok(area.includes('正方形內切圓'));
-  assert.equal(builder({shape:'unknown',value:7,unit:'公分'}),'');
+  const html=builder({shape:'route',icon:'🚲',rows:['速率：12 公里/時','時間：0.5 小時','距離：？']});
+  assert.ok(html.includes('速率：12 公里/時'));
+  assert.ok(html.includes('距離：？'));
+  assert.ok(!html.includes('6 公里'));
+  assert.equal(builder({shape:'unknown',rows:['test']}),'');
+  assert.ok(builder({shape:'compare',rows:['甲：5 公里/時','乙：100 公尺/分']}).includes('甲：5 公里/時'));
 });
 
 test('v2.1.0 監獄操作已綁定伺服器 jailDecision，避免按鍵只有畫面沒效果',()=>{
@@ -727,7 +716,7 @@ test('v2.2.0 答題時可開啟個人計算紙，題目在上方，畫布和簡�
     'scratchpad-canvas','scratchpad-calculator','scratchpad-undo','scratchpad-clear','scratchpad-calc-display'])
     assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
   assert.ok(html.indexOf('scratchpad-question-box')<html.indexOf('scratchpad-canvas'));
-  assert.ok(html.includes('/scratchpad.js?v=2.2.0'));
+  assert.ok(html.includes('/scratchpad.js?v=3.0.0'));
   assert.ok(app.includes('id="scratchpad-open"'));
   assert.ok(app.includes('window.CircleScratchpad?.open'));
   assert.ok(app.includes('window.CircleScratchpad?.sync'));

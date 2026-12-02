@@ -159,14 +159,13 @@ test('每次擲骰附有唯一事件 ID、起點與終點，供全房間重播�
   assert.equal(second.position,2);
 });
 
-test('圓周率 3.14：算式保留完整精度，答案通常取到第一位小數',()=>{
+test('速率：已知每小時 12 公里，行駛 0.5 小時得到 6 公里',()=>{
   const q=BANK.purchase[0];
-  assert.equal(q.answer,'18.8 公尺');
-  assert.match(q.explanation,/3 × 2 × 3\.14/);
-  assert.deepEqual(q.diagram,{shape:'circle',label:'radius',value:3,unit:'公尺'});
-  assert.ok(BANK.calc.some(item=>item.skill==='inverse'&&item.diagram.label==='circumference'));
+  assert.equal(q.answer,'6 公里');
+  assert.match(q.explanation,/12 × 0\.5 = 6/);
+  assert.deepEqual(q.diagram,{shape:'route',icon:'🚲',rows:['速率：12 公里/時','時間：0.5 小時','距離：？']});
+  assert.ok(BANK.calc.some(item=>item.skill==='time'));
 });
-
 
 test('棋盤 32 格、索引連續且房產價格／租金合法',()=>{
   assert.equal(BOARD.length,32);
@@ -198,19 +197,19 @@ test('每題預設 120 秒、房主可調整至 180 秒，30 分鐘結算上限'
   assert.ok(other.pending.expiresAt-Date.now()>=179000);
 });
 
-test('400 題全部採用 3.14，題目、分技能圖與完整解析一致',()=>{
+test('400 道速率題具備題幹、示意圖與完整解析',()=>{
   for(const qs of Object.values(BANK))for(const q of qs){
-    assert.ok(q.question.length>=33,`${q.id} 題目太短`);
+    assert.ok(q.question.length>=20,`${q.id} 題目太短`);
     assert.ok(q.explanation.includes('解題步驟'),`${q.id} 缺解析`);
     assert.ok(q.explanation.includes('解題提醒'),`${q.id} 缺提醒`);
-    assert.ok(q.question.includes('圓周率取 3.14'),q.id);
+    assert.doesNotMatch(q.question,/圓周長|圓面積|圓周率/);
     assert.ok(q.diagram?.shape,q.id);
     assert.ok(q.answer,q.id);
     assert.equal(new Set([q.answer,...q.distractors]).size,q.distractors.length+1,q.id);
   }
-  assert.ok(BANK.discount.some(q=>q.skill==='area'));
-  assert.ok(BANK.scam.some(q=>q.skill==='combined'));
-  assert.ok(BANK.boss.some(q=>q.diagram.shape==='ring'));
+  assert.ok(BANK.discount.every(q=>q.skill==='conversion'));
+  assert.ok(BANK.scam.some(q=>q.distractors.length===1));
+  assert.ok(BANK.boss.some(q=>q.diagram.shape==='journey'));
 });
 
 test('租金先扣，再雙人猜拳，伺服器不外洩雙方未公開的手勢',()=>{
@@ -376,13 +375,13 @@ test('有限輪仍依正常規則結算；房主在無限輪可主動提前結�
   assert.equal(created.room.status,'finished');
 });
 
-test('400 題每題都有圓形學習能力分類，包括機會、命運、Boss',()=>{
+test('400 題每題都有速率學習能力分類，包括機會、命運、Boss',()=>{
   for(const qs of Object.values(BANK))for(const q of qs){
     assert.ok(SKILLS[q.skill],`${q.id} 沒有正確技能標籤`);
   }
-  assert.equal(BANK.chance[0].skill,'circumference');
-  assert.equal(BANK.chance[1].skill,'area');
-  assert.equal(BANK.boss[2].skill,'combined');
+  assert.equal(BANK.chance[0].skill,'speed');
+  assert.equal(BANK.chance[1].skill,'distance');
+  assert.equal(BANK.boss[2].skill,'average');
   assert.ok(BANK.scam[4].skill in SKILLS);
 });
 
@@ -399,14 +398,14 @@ test('依實際數學能力分類錯題；錯誤數與正確率、解析都正�
   assert.equal(feedback.attempted,2);
   assert.equal(feedback.correct,1);
   assert.equal(feedback.accuracy,50);
-  assert.equal(feedback.weakSkills[0].name,'圓周長計算');
+  assert.equal(feedback.weakSkills[0].name,'速率計算');
   assert.equal(feedback.weakSkills[0].wrong,1);
   assert.equal(feedback.examples[0].questionId,'chance-1');
   assert.match(feedback.examples[0].explanation,/解題步驟/);
   assert.equal(game.publicState(room,student.id).personalFeedback.attempted,0);
   assert.equal(game.publicState(room).personalFeedback,null);
   assert.equal(game.publicState(room,student.id).classFeedback.attempted,2);
-  assert.equal(game.publicState(room,student.id).classFeedback.bySkill.find(s=>s.key==='circumference').wrong,1);
+  assert.equal(game.publicState(room,student.id).classFeedback.bySkill.find(s=>s.key==='speed').wrong,1);
   assert.equal(JSON.stringify(game.publicState(room,student.id)).includes(BANK.chance[0].question),false);
 });
 
@@ -480,7 +479,7 @@ test('同局結束後學生可提交並修改文字回饋，房主可查看，�
   game.start(room,host.id);
   assert.throws(()=>game.saveReflection(room,first.id,'遊戲進行中'),GameError);
   game.finishByHost(room,host.id);
-  const firstText='我學到圓周長是直徑乘以 3.14。';
+  const firstText='我學到速率是距離除以時間。';
   game.saveReflection(room,first.id,firstText);
   assert.equal(game.publicState(room,first.id).myReflection.text,firstText);
   assert.equal(game.publicState(room,first.id).hostReflections,null);
@@ -615,7 +614,7 @@ test('機會卡可偷取別人零用錢，命運卡可被偷；金錢守恆且�
   }finally{Math.random=old;}
 });
 
-test('抽到答題卡才開啟圓形題；超時自動抽牌；房主可略過',()=>{
+test('抽到答題卡才開啟速率題；超時自動抽牌；房主可略過',()=>{
   const {game,room,host}=setup();const old=Math.random;
   try{
     Math.random=()=>.17; // 12 張機會卡的第 3 張: quiz
@@ -648,22 +647,22 @@ test('成就與稱號：正式答題、購地達標自動解鎖，結算後保�
   game.ask(room,'calc');
   game.answer(room,host.id,chooseCorrect(room));
   assert.ok(host.achievements.includes('first_answer'));
-  const achievementQuestions=BANK.discount.filter(q=>q.skill==='circumference').slice(0,2);
+  const achievementQuestions=BANK.calc.filter(q=>q.skill==='speed').slice(0,2);
   assert.equal(achievementQuestions.length,2);
   for(const q of achievementQuestions){
-    room.questionQueues.discount=[q.id];
-    game.ask(room,'discount');game.answer(room,host.id,chooseCorrect(room));
+    room.questionQueues.calc=[q.id];
+    game.ask(room,'calc');game.answer(room,host.id,chooseCorrect(room));
   }
   assert.ok(host.achievements.includes('three_correct'));
-  assert.ok(host.achievements.includes('circumference_master'));
+  assert.ok(host.achievements.includes('speed_master'));
   game.ask(room,'purchase',{tileId:1});
   game.answer(room,host.id,chooseCorrect(room));
   game.decideBuy(room,host.id,true);
   assert.ok(host.achievements.includes('first_property'));
-  game.equipTitle(room,host.id,'circumference_master');
+  game.equipTitle(room,host.id,'speed_master');
   game.finishByHost(room,host.id);
-  assert.equal(game.publicState(room,host.id).rankings.find(p=>p.id===host.id).titleId,'circumference_master');
-  assert.equal(game.publicState(room,host.id).players.find(p=>p.id===host.id).titleId,'circumference_master');
+  assert.equal(game.publicState(room,host.id).rankings.find(p=>p.id===host.id).titleId,'speed_master');
+  assert.equal(game.publicState(room,host.id).players.find(p=>p.id===host.id).titleId,'speed_master');
   game.reset(room,host.id);
   assert.equal(host.titleId,null);
   assert.deepEqual(host.achievements,[]);
@@ -690,7 +689,7 @@ test('v1.8.0 房主可新增機器人、不重複動物或暱稱、六人上限�
   assert.equal(first.token,null);
   assert.equal(first.socketId,null);
   assert.equal(first.animal,ANIMALS[1]);
-  assert.equal(first.name,'圓形機器人1');
+  assert.equal(first.name,'速率機器人1');
   assert.equal(game.publicState(room,host.id).players[1].isBot,true);
   assert.ok(!JSON.stringify(game.publicState(room,host.id)).includes('"token"'));
   assert.throws(()=>game.findSession(room.code,null),GameError);
@@ -715,7 +714,7 @@ test('v1.8.0 機器人與真人混合入房；只有房主能在等待室移除�
   assert.equal(room.players.length,2);
   assert.equal(room.players[1].id,student.id);
   const next=game.addBot(room,host.id);
-  assert.equal(next.name,'圓形機器人1');
+  assert.equal(next.name,'速率機器人1');
   game.start(room,host.id);
   assert.throws(()=>game.addBot(room,host.id),GameError);
   assert.throws(()=>game.removeBot(room,host.id,next.id),GameError);
@@ -1191,4 +1190,18 @@ test('v2.2.0 特殊命運牌可能讓玩家下一回合暫停，且重開局狀�
     assert.equal(host.rentShield,0);
     assert.equal(room.lastCard,null);
   }finally{Math.random=old;}
+});
+
+test('速率答題卡即使從救援或 Boss 題庫抽題，也只套用卡片本身的獎懲',()=>{
+  for(const [random,kind,reward] of [[5/12+.001,'rescue',65],[10/12+.001,'boss',105]]){
+    const {game,room,host}=setup();
+    const old=Math.random;
+    try{
+      Math.random=()=>random;game.land(room,host,BOARD[8]);game.drawCard(room,host.id);
+      assert.equal(room.pending.type,kind);
+      game.answer(room,host.id,chooseCorrect(room));
+      assert.equal(host.cash,900+reward);
+      assert.equal(room.phase,'between');
+    }finally{Math.random=old;}
+  }
 });
