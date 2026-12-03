@@ -1294,3 +1294,54 @@ test('共同作答不得延長原本截止時間，教師略過等待中題目�
   game.answer(room,host.id,chooseWrong(room));assert.equal(room.pending.expiresAt,original);
   game.nextTurn(room,host.id,true);assert.equal(host.cash,900);assert.equal(host.attempted,0);assert.equal(room.currentPlayerId,student.id);
 });
+
+test('v3.0.2 離線真人擲骰20秒後無罰換人，保留重連座位',()=>{
+  const {game,room,host,student}=setup();
+  game.nextTurn(room,host.id,true);
+  student.connected=false;
+  const cash=student.cash,attempted=student.attempted,position=student.position;
+  game.tick(()=>{});
+  assert.equal(room.currentPlayerId,student.id);
+  assert.ok(game.publicState(room,host.id).offlineRollExpiresAt>Date.now());
+  room.offlineRoll.expiresAt=Date.now()-1;
+  game.tick(()=>{});
+  assert.equal(room.currentPlayerId,host.id);
+  assert.equal(room.phase,'rolling');
+  assert.equal(student.cash,cash);
+  assert.equal(student.attempted,attempted);
+  assert.equal(student.position,position);
+  assert.equal(game.findSession(room.code,student.token).player.id,student.id);
+  assert.equal(game.publicState(room,host.id).offlineRollExpiresAt,null);
+});
+test('v3.0.2 擲骰離線者重連取消倒數，第二次離線重新計時',()=>{
+  const {game,room,host,student}=setup();
+  game.nextTurn(room,host.id,true);
+  student.connected=false;game.tick(()=>{});
+  room.offlineRoll.expiresAt=Date.now()-1;
+  student.connected=true;game.tick(()=>{});
+  assert.equal(room.currentPlayerId,student.id);
+  assert.equal(room.offlineRoll,null);
+  student.connected=false;game.tick(()=>{});
+  assert.ok(room.offlineRoll.expiresAt>Date.now());
+  assert.equal(room.currentPlayerId,student.id);
+});
+test('v3.0.2 教師離線擲骰亦可自動換人，結算後禁止略過',()=>{
+  const {game,room,host,student}=setup();
+  host.connected=false;game.tick(()=>{});
+  room.offlineRoll.expiresAt=Date.now()-1;game.tick(()=>{});
+  assert.equal(room.currentPlayerId,student.id);
+  assert.equal(host.cash,900);
+  game.finishByHost(room,host.id);
+  assert.throws(()=>game.nextTurn(room,host.id,true),GameError);
+});
+test('v3.0.2 共同作答等待期間觀戰者離線即結算，未作答不扣款',()=>{
+  const {game,room,host,student}=setup();
+  game.ask(room,'calc');
+  game.answer(room,host.id,chooseCorrect(room));
+  assert.equal(room.phase,'answering');
+  student.connected=false;game.tick(()=>{});
+  assert.equal(room.phase,'between');
+  assert.equal(host.correct,1);
+  assert.equal(student.cash,900);
+  assert.equal(student.spectatorAttempted,0);
+});

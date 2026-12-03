@@ -591,7 +591,7 @@ test('v1.8.3 其他長事件也不截斷，且標題與訊息有獨立一致的�
   assert.match(css,/\.event-spotlight \.spotlight-copy \.spotlight-detail\s*\{[^}]*font-size:/);
   assert.match(css,/\.spotlight-detail\s*\{[^}]*overflow-wrap:anywhere/);
   assert.match(css,/@media\(max-width:640px\)\{[^}]*\.event-spotlight \.spotlight-copy \.spotlight-title/);
-  assert.ok(index.includes('/app.js?v=3.0.1'));
+  assert.ok(index.includes('/app.js?v=3.0.2'));
 });
 
 
@@ -716,7 +716,7 @@ test('v2.2.0 答題時可開啟個人計算紙，題目在上方，畫布和簡�
     'scratchpad-canvas','scratchpad-calculator','scratchpad-undo','scratchpad-clear','scratchpad-calc-display'])
     assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
   assert.ok(html.indexOf('scratchpad-question-box')<html.indexOf('scratchpad-canvas'));
-  assert.ok(html.includes('/scratchpad.js?v=3.0.1'));
+  assert.ok(html.includes('/scratchpad.js?v=3.0.2'));
   assert.ok(app.includes('id="scratchpad-open"'));
   assert.ok(app.includes('window.CircleScratchpad?.open'));
   assert.ok(app.includes('window.CircleScratchpad?.sync'));
@@ -770,4 +770,11 @@ test('v3.0.1 購地倒數、共同作答鎖定與觀戰獎勵均顯示在前端'
   assert.ok(app.includes('購買後剩餘現金'));
   assert.ok(app.includes('逾時自動放棄'));
   assert.ok(app.includes('turn&&p.actorSubmitted'));
+});
+
+test('v3.0.2 離線擲骰有可見等待及無罰換人倒數',()=>{
+  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../public/app.js'),'utf8');
+  assert.ok(source.includes('offlineRollExpiresAt'));
+  assert.ok(source.includes('offline-roll-timer'));
+  assert.ok(source.includes('逾時自動換人（不扣款）'));
 });

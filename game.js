@@ -17,6 +17,7 @@ const MAX_REFLECTION_LENGTH = 600;
 const STORY_SECONDS = 25;
 const CARD_DRAW_SECONDS=45;
 const BUY_SECONDS=20, CASH_RESERVE=50, SPECTATOR_GRACE_SECONDS=20, SPECTATOR_REWARD=10;
+const OFFLINE_ROLL_SECONDS=20; // 給暫時斷線的真人重連時間，不代答或扣款。
 const BOT_ACCURACY = 0.65; // 機器人不保證每題答對
 const BOT_STEP_DELAY_MS = 1200; // 定期 tick 觸發，保留演出節奏
 const ACHIEVEMENTS = Object.freeze([
@@ -315,7 +316,7 @@ class GameManager {
     const unlimited=chosen.rounds==='unlimited';
     const limit=unlimited?null:chosen.rounds;
     const {money,questionSeconds,durationMinutes}=chosen;
-    room.status='playing'; room.phase='rolling'; room.round=1; room.roundLimit=limit;
+    room.status='playing'; room.phase='rolling'; room.round=1; room.roundLimit=limit;room.offlineRoll=null;
     room.startMoney=money;room.questionSeconds=questionSeconds;
     room.durationMinutes=durationMinutes;room.endsAt=Date.now()+durationMinutes*60*1000;
     room.bonusStage=0;room.duel=null;room.lastDuel=null;room.poll=null;room.lastPoll=null;room.lastAchievement=null;
@@ -449,6 +450,7 @@ class GameManager {
   roll(room,playerId,forced=false) {
     const player=requireTurn(room,playerId);
     if (room.phase!=='rolling') throw new GameError('目前還不能擲骰。');
+    room.offlineRoll=null;
     if (forced && !player.host) { /* Host validation happens at the event layer. */ }
     const die=1+Math.floor(Math.random()*6);
     const prev=player.position;
@@ -829,6 +831,7 @@ class GameManager {
   }
 
   nextTurn(room,playerId,hostOverride=false) {
+    if(room.status!=='playing')throw new GameError('遊戲尚未開始或已結束。');
     if(hostOverride) requireHost(room,playerId);
     else requireTurn(room,playerId);
     if(room.phase!=='between' && !hostOverride) throw new GameError('請先完成當前擲骰／作答／購地流程。');
@@ -851,7 +854,7 @@ class GameManager {
     room.pending=null;room.poll=null;room.jailChoiceExpiresAt=null;
     if(this.checkBankruptcy(room))return;
     room.players.find(p=>p.id===room.currentPlayerId).bailPurchaseBan=false;
-    room.phase='rolling';room.betweenExpiresAt=null;
+    room.phase='rolling';room.betweenExpiresAt=null;room.offlineRoll=null;
     if(room.endsAt && Date.now()>=room.endsAt){this.finish(room);return;}
     room.turnIndex++;
     if(room.turnIndex>=room.players.length) {room.turnIndex=0;room.round++;}
@@ -895,7 +898,7 @@ class GameManager {
   }
 
   finish(room) {
-    room.status='finished';room.phase='finished';room.currentPlayerId=null;
+    room.status='finished';room.phase='finished';room.currentPlayerId=null;room.offlineRoll=null;
     room.pending=null;room.duel=null;room.poll=null;room.botAction=null;room.betweenExpiresAt=null;room.jailChoiceExpiresAt=null;
     room.rankings=room.players.map(p=>({id:p.id,name:p.name,animal:p.animal,
       cash:p.cash,landValue:p.properties.reduce((v,id)=>v+BOARD[id].price,0),
@@ -913,7 +916,7 @@ class GameManager {
   reset(room,hostId) {
     requireHost(room,hostId);
     if(room.status!=='finished') throw new GameError('請先結束這一局。');
-    room.status='lobby';room.phase='lobby';room.currentPlayerId=null;
+    room.status='lobby';room.phase='lobby';room.currentPlayerId=null;room.offlineRoll=null;
     room.round=1;room.rankings=[];room.pending=null;room.properties={};room.botAction=null;room.betweenExpiresAt=null;room.jailChoiceExpiresAt=null;room.lastCard=null;room.finishReason=null;room.bankruptPlayerId=null;room.lastQuestionIds={};
     room.lastRoll=null;room.lastResult=null;room.duel=null;room.lastDuel=null;room.endsAt=null;room.bonusStage=0;room.questionQueues={};room.poll=null;room.lastPoll=null;room.lastAchievement=null;
     room.players.forEach(p=>{p.cash=0;p.properties=[];p.position=0;p.missedTurns=0;p.correct=0;p.attempted=0;p.answerHistory=[];p.reflection=null;p.achievements=[];p.titleId=null;p.jailed=false;p.bailPurchaseBan=false;p.bankrupt=false;p.rentShield=0;p.spectatorCorrect=0;p.spectatorAttempted=0;});
@@ -929,6 +932,7 @@ class GameManager {
       roundLimit:room.roundLimit,startMoney:room.startMoney,currentPlayerId:room.currentPlayerId,
       durationMinutes:room.durationMinutes,endsAt:room.endsAt,questionSeconds:room.questionSeconds,bonusStage:room.bonusStage,
       betweenExpiresAt:room.phase==='between'?room.betweenExpiresAt:null,
+      offlineRollExpiresAt:room.phase==='rolling'&&room.players.some(p=>p.id===room.currentPlayerId&&!p.connected&&!p.isBot)&&room.offlineRoll?.playerId===room.currentPlayerId?room.offlineRoll.expiresAt:null,
       jailChoiceExpiresAt:room.phase==='jail-choice'?room.jailChoiceExpiresAt:null,
       jailBail:JAIL_BAIL,shareTotal:SHARE_TOTAL,cashReserve:CASH_RESERVE,spectatorReward:SPECTATOR_REWARD,finishReason:room.finishReason||null,
       bankruptPlayerId:room.bankruptPlayerId||null,
@@ -1013,6 +1017,21 @@ class GameManager {
         message(room,'⏱️ 完成回合後 60 秒內未按換人，系統自動切換下一位玩家。');
         this.nextTurn(room,room.currentPlayerId);
         changed=true;
+      }
+      // 斷線後尚未擲骰沒有題目倒數；等待重連 20 秒後無罰換人。
+      if(room.status==='playing'){
+        const actor=room.players.find(p=>p.id===room.currentPlayerId);
+        if(room.phase==='rolling'&&actor&&!actor.isBot&&!actor.connected){
+          if(room.offlineRoll?.playerId!==actor.id){
+            room.offlineRoll={playerId:actor.id,expiresAt:now+OFFLINE_ROLL_SECONDS*1000};
+            changed=true;
+          }else if(now>=room.offlineRoll.expiresAt){
+            message(room,'🔌 '+actor.name+' 離線擲骰等待逾時，自動無罰換人。');
+            this.beginBetween(room);
+            if(room.status==='playing')this.nextTurn(room,actor.id);
+            changed=true;
+          }
+        }else if(room.offlineRoll){room.offlineRoll=null;changed=true;}
       }
       if(room.status==='playing'&&this.botStep(room,now))changed=true;
       if(changed)onChange(room);

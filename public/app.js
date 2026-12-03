@@ -1,7 +1,7 @@
 /* 速率富翁前端：所有資產、擲骰、判分都以伺服器狀態為準。 */
 (() => {
   'use strict';
-  const CLIENT_VERSION='3.0.1';
+  const CLIENT_VERSION='3.0.2';
   const socket=io({transports:['websocket','polling'],reconnection:true});
   const sound=window.DecimalMonopolyAudio;
   const playSound=(kind,detail)=>sound?.play(kind,detail);
@@ -958,6 +958,10 @@
     const turn=isMyTurn(),phase=state.phase;
     if(activeRollAnimation){el.innerHTML='<div class="phase-help action-moving">🎲 骰子已擲出！正在沿著地圖逐格前進…</div>';return;}
     if(phase==='rolling'){
+      if(activePlayer()?.connected===false&&!activePlayer()?.isBot){
+        el.innerHTML=`<div class="phase-help">🔌 ${esc(activePlayer()?.name)} 暫時離線，等待重連。</div><div class="phase-help" id="offline-roll-timer"></div>`;
+        updateTimer();return;
+      }
       el.innerHTML=turn?'<button id="roll-btn" class="btn primary roll-btn">🎲 擲骰子！</button><div class="phase-help">點擊後會沿著地圖前進 1～6 格。</div>':`<div class="phase-help">等待 ${esc(activePlayer()?.name)} 擲骰子…</div>`;
       $('roll-btn')?.addEventListener('click',()=>request('roll'));
     }else if(phase==='card-draw'){
@@ -1123,6 +1127,11 @@
     const timer=$('timer-label'),fill=$('timer-fill');
     if(timer)timer.textContent=p.actorSubmitted?`⏱️ 共同作答剩 ${rem} 秒｜等待 ${state.spectatorPoll?.waitingHumans??0} 位在線真人；全員交卷即揭曉`:`⏱️ 還有 ${rem} 秒（本題 ${state?.questionSeconds||120} 秒）｜可使用紙筆計算；逾時視為未答對`;
     if(fill){fill.style.width=`${Math.min(100,rem/(p.actorSubmitted?20:(state?.questionSeconds||120))*100)}%`;fill.style.background=rem<20?'#d77470':'#e6a267';}
+    }
+    const offlineTimer=$('offline-roll-timer');
+    if(offlineTimer&&state?.phase==='rolling'){
+      const left=state.offlineRollExpiresAt?Math.max(0,Math.ceil((state.offlineRollExpiresAt-Date.now())/1000)):20;
+      offlineTimer.textContent=`⏳ 等待重連 ${left} 秒，逾時自動換人（不扣款）。`;
     }
     const buyTimer=$('buy-timer');
     if(buyTimer&&p?.type==='buying'){const left=Math.max(0,Math.ceil((p.expiresAt-Date.now())/1000));buyTimer.textContent=`⏳ 購地剩 ${left} 秒，逾時自動放棄；不扣款。`;if(left===0&&$('buy-yes'))$('buy-yes').disabled=true;}
