@@ -856,7 +856,7 @@ test('v1.8.0 由伺服器 tick 自動推進機器人回合，無機器人時不�
   assert.ok(room.botAction?.key.startsWith('roll:'));
   room.botAction.readyAt=Date.now()-1;
   game.tick(()=>sent++);
-  assert.equal(sent,1);
+  assert.equal(sent,2); // 在線倒數初始化、機器人擲骰各一次廣播。
   assert.equal(room.lastRoll.playerId,bot.id);
 });
 

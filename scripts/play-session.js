@@ -18,6 +18,7 @@ async function run(){
       page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
       page.on('websocket',ws=>ws.on('framereceived',({payload})=>{if(typeof payload!=='string'||!payload.startsWith('42'))return;try{const [event,state]=JSON.parse(payload.slice(2));if(event==='state')c.state=state;}catch{}}));
       await page.goto(url,{waitUntil:'domcontentloaded',timeout:90000});
+      await page.locator('#connection.online').waitFor({timeout:90000});
       await page.locator('#player-name').fill('QA體驗'+i);
       if(i===0){await page.locator('#create-btn').click();await page.locator('#lobby-screen').waitFor({timeout:60000});}
       else{await page.locator('#animal-picker .animal-option').nth(i).click();await page.locator('#room-code').fill(await clients[0].page.locator('#room-code-label').textContent());await page.locator('#join-btn').click();await page.locator('#lobby-screen').waitFor();}
@@ -40,7 +41,7 @@ async function run(){
         for(const c of clients.filter(c=>c!==a)){
           if(host.state?.phase!=='answering')break;
           const loc=c.page.locator('[data-spectator-choice]:not([disabled])');
-          await until(async()=>await loc.count()>0||host.state?.phase!=='answering'||c.state?.spectatorPoll?.myChoice!==null,'spectator prompt');
+          await until(async()=>await loc.count()>0||host.state?.phase!=='answering'||c.state?.spectatorPoll?.myChoice!=null,'spectator prompt');
           if(await loc.count())await loc.nth((actions+c.id.length)%await loc.count()).click();
         }
         if(!bridge&&actorChoice&&host.state?.phase==='answering')await click(a,'[data-choice]:not([disabled])');
@@ -58,7 +59,7 @@ async function run(){
       const key=x=>JSON.stringify([x.status,x.phase,x.currentPlayerId,x.round,x.pending?.question?.id,x.pending?.actorSubmitted,x.spectatorPoll?.submitted,x.duel?.round,x.duel?.ready,x.lastResult?.at,x.lastRoll?.id]);
       await until(()=>key(host.state)!==key(s),'state transition '+phase);
     }
-    assert.equal(host.state.status,'finished');assert.ok(seenRolls.size>=4,'at least four genuine dice rolls');assert.ok(counts.answering,'at least one genuine question');
+    assert.equal(host.state.status,'finished');assert.ok(seenRolls.size>=4||host.state.finishReason==='bankrupt','at least four genuine dice rolls unless valid bankruptcy');assert.ok(counts.answering,'at least one genuine question');
     await Promise.all(clients.map(c=>c.page.locator('#end-screen').waitFor({state:'visible'})));
     const rankings=host.state.rankings;assert.equal(rankings.length,3);assert.ok(rankings.every(r=>r.cash>=0&&r.score===r.cash+r.landValue));
     for(const c of clients)assert.equal(await c.page.locator('.end-row').count(),3);
