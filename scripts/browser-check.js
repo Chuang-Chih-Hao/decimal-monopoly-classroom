@@ -63,18 +63,32 @@ async function run(){
         assert.equal(await bridge.evaluate(el=>el.classList.contains('bridge-open')),open);
         assert.equal(await bridge.evaluate(el=>getComputedStyle(el).zIndex),'0');
       }));
-      const phases=[teacher,student].map(async page=>{
-        await page.locator('.dice-stage').waitFor({state:'visible'});
-        assert.equal(await page.locator('.bridge-map-link').evaluate(el=>getComputedStyle(el).visibility),'hidden','dice stage must hide bridge');
-        await page.locator('.moving-pawn').waitFor({state:'visible'});
-        assert.equal(await page.locator('.bridge-map-link').evaluate(el=>getComputedStyle(el).visibility),'hidden','moving pawn must hide bridge');
-        await page.locator('.moving-pawn').waitFor({state:'detached'});
-        await page.locator('.bridge-map-link').waitFor({state:'visible'});
-        assert.equal(await page.locator('.bridge-map-link').evaluate(el=>el.classList.contains('bridge-open')),open);
-        assert.equal(await page.locator('#board').evaluate(el=>el.classList.contains('roll-animation-active')),false);
-      });
-      // click concurrently with both observers; no reliance on fixed sleeps.
-      await Promise.all([teacher.locator('#roll-btn').click(),...phases]);
+      // Capture even very short reduced-motion phases at the DOM mutation boundary.
+      await Promise.all([teacher,student].map(page=>page.evaluate(()=>{
+        window.__bridgeAudit?.observer.disconnect();
+        const board=document.getElementById('board'),samples={dice:[],move:[],idle:[]};
+        function capture(){
+          const line=board.querySelector('.bridge-map-link');
+          if(!line)return;
+          const phase=board.querySelector('.dice-stage')?'dice':board.querySelector('.moving-pawn')?'move':!board.classList.contains('roll-animation-active')?'idle':null;
+          if(phase)samples[phase].push({visibility:getComputedStyle(line).visibility,open:line.classList.contains('bridge-open')});
+        }
+        const observer=new MutationObserver(capture);
+        observer.observe(board,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+        window.__bridgeAudit={observer,samples};capture();
+      })));
+      await teacher.locator('#roll-btn').click();
+      await Promise.all([teacher,student].map(async page=>{
+        await page.waitForFunction(()=>{
+          const s=window.__bridgeAudit.samples;
+          return s.dice.length&&s.move.length&&s.idle.length>1&&!document.getElementById('board').classList.contains('roll-animation-active');
+        },null,{timeout:10000});
+        const samples=await page.evaluate(()=>{const {observer,samples}=window.__bridgeAudit;observer.disconnect();return samples;});
+        assert.ok(samples.dice.every(s=>s.visibility==='hidden'),'dice stage must hide bridge');
+        assert.ok(samples.move.every(s=>s.visibility==='hidden'),'moving pawn must hide bridge');
+        assert.equal(samples.idle.at(-1).visibility,'visible');
+        assert.equal(samples.idle.at(-1).open,open);
+      }));
       console.log('PASS '+(open?'open solid':'locked dashed')+' bridge hidden through dice and pawn movement, restored on both clients');
     }
     try{Math.random=()=>0;await verifyRollBridge(false);await teacher.locator('[data-choice]').first().waitFor();}
