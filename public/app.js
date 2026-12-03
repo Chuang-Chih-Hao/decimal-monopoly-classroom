@@ -1,7 +1,7 @@
 /* 速率富翁前端：所有資產、擲骰、判分都以伺服器狀態為準。 */
 (() => {
   'use strict';
-  const CLIENT_VERSION='3.1.1';
+  const CLIENT_VERSION='3.1.2';
   const socket=io({transports:['websocket','polling'],reconnection:true});
   const sound=window.DecimalMonopolyAudio;
   const playSound=(kind,detail)=>sound?.play(kind,detail);
@@ -533,7 +533,7 @@
     playTileEffect(tileId,'build',{storeIcon:tile.icon||'🏠',ownerName:owner?.name||'',className:flavor.className||'fx-shop',theme:flavor.theme||'property'});
   }
   function request(event,payload={},done){
-    if(!socket.connected){showToast('尚未連線，請檢查網路。',true);return;}
+    if(!socket.connected){showToast('尚未連線，請檢查網路。',true);if(done)done(false);return;}
     socket.timeout(10000).emit(event,payload,(err,response)=>{
       if(err){showToast('網路連線逾時，請再試一次。',true);if(done)done(false);return;}
       if(!response?.ok){showToast(response?.error||'操作失敗。',true);if(done)done(false);return;}
@@ -994,7 +994,9 @@
         updateTimer();return;
       }
       el.innerHTML=turn?'<button id="roll-btn" class="btn primary roll-btn">🎲 擲骰子！</button><div class="phase-help">點擊後會沿著地圖前進 1～6 格。</div>':`<div class="phase-help">等待 ${esc(activePlayer()?.name)} 擲骰子…</div>`;
-      $('roll-btn')?.addEventListener('click',()=>request('roll'));
+      const rollTimer=document.createElement('div');rollTimer.id='idle-roll-timer';rollTimer.className='phase-help';el.append(rollTimer);
+      $('roll-btn')?.addEventListener('click',()=>{const b=$('roll-btn');b.disabled=true;request('roll',{},ok=>{if(!ok&&state?.phase==='rolling')renderTurnActions();});});
+      updateTimer();
       if(turn&&state.bridge?.unlocked&&state.bridge.stations.includes(activePlayer()?.position)&&!state.bridge.used.includes(me)){
         const btn=document.createElement('button');btn.id='bridge-use-btn';btn.className='btn outline full bridge-use';btn.textContent='🌉 免費接駁（本局一次，取代擲骰）';btn.addEventListener('click',()=>request('useBridge'));el.append(btn);
       }
@@ -1162,6 +1164,8 @@
     if(timer)timer.textContent=p.actorSubmitted?`⏱️ 共同作答剩 ${rem} 秒｜等待 ${state.spectatorPoll?.waitingHumans??0} 位在線真人；全員交卷即揭曉`:`⏱️ 還有 ${rem} 秒（本題 ${state?.questionSeconds||120} 秒）｜可使用紙筆計算；逾時視為未答對`;
     if(fill){fill.style.width=`${Math.min(100,rem/(p.actorSubmitted?(p.bridge?60:20):(state?.questionSeconds||120))*100)}%`;fill.style.background=rem<20?'#d77470':'#e6a267';}
     }
+    const idleTimer=$('idle-roll-timer');
+    if(idleTimer&&state?.phase==='rolling')idleTimer.textContent=state.idleRollExpiresAt?'⏳ '+Math.max(0,Math.ceil((state.idleRollExpiresAt-Date.now())/1000))+' 秒內未擲骰將無罰換人。':'';
     const offlineTimer=$('offline-roll-timer');
     if(offlineTimer&&state?.phase==='rolling'){
       const left=state.offlineRollExpiresAt?Math.max(0,Math.ceil((state.offlineRollExpiresAt-Date.now())/1000)):20;
@@ -1189,21 +1193,23 @@
   function renderResult(){
     const el=$('result-panel'),r=state.lastResult;
     if(!r){el.hidden=true;return;}
-    el.hidden=false;el.classList.toggle('is-wrong',!r.correct);
+    const poll=state.lastPoll,own=r.playerId===me,personal=!own&&poll?.myCorrect!==null&&poll?.myCorrect!==undefined;
+    const myIndex=own?r.selectedIndex:personal&&!poll.estimate?poll.myChoice:null;
+    el.hidden=false;el.classList.toggle('is-wrong',personal?!poll.myCorrect:!r.correct);
     const questionHtml=r.questionText?`<div class="result-question"><div class="result-question-heading">📖 本題題目</div>
       <p class="result-question-text">${esc(r.questionText)}</p>${renderSpeedDiagram(r.questionDiagram)}
       <div class="result-question-options">${(r.questionOptions||[]).map((answer,index)=>{
-        const isCorrect=index===r.correctIndex,wasSelected=index===r.selectedIndex;
+        const isCorrect=index===r.correctIndex,wasSelected=index===myIndex;
         return `<div class="result-question-option${isCorrect?' is-correct':''}${wasSelected&&!isCorrect?' is-selected-wrong':''}">
           <span class="option-letter">${String.fromCharCode(65+index)}</span>
-          <span>${esc(answer)}</span>${isCorrect?'<strong>✅ 正確</strong>':wasSelected?'<strong>你選的</strong>':''}
+          <span>${esc(answer)}</span>${isCorrect?'<strong>✅ 正確'+(wasSelected?'・你選的':'')+'</strong>':wasSelected?'<strong>你選的</strong>':''}
         </div>`;
       }).join('')}</div>
-      ${r.selectedIndex===null?'<div class="result-choice-hint">本題未提交答案（逾時或由房主略過）。</div>':''}
+      ${own&&r.selectedIndex===null?'<div class="result-choice-hint">本題未提交答案（逾時或由房主略過）。</div>':''}
     </div>`:'';
-    const poll=state.lastPoll;
+    const estimateHtml=!own&&poll?.estimate?`<div class="result-question spectator-estimate"><div class="result-question-heading">🚌 我的估時題</div><p>${esc(poll.estimate.text)}</p>${poll.myChoice!==null?'<p>我的答案：'+esc(poll.estimate.options[poll.myChoice])+'</p>':'<p>本題未提交。</p>'}<p>正確答案：<strong>${esc(poll.estimate.correctText)}</strong></p><p>${esc(poll.estimate.explanation)}</p></div>`:'';
     const pollHtml=poll?`<div class="spectator-summary">👀 本題觀戰：${poll.correctCount} / ${poll.total} 人猜對${poll.myCorrect===true?' · ✅ 你也答對了！獲得 '+money(state.spectatorReward||10):poll.myCorrect===false?' · 📘 下次再挑戰！':''}</div>`:'';
-    el.innerHTML=`<div class="result-head">${r.reason==='skipped'?'⏭️ 房主略過（免罰）':r.correct?'✅ 計算正確！':'📘 解題解析'}</div>${questionHtml}<div class="result-answer">正確答案：<strong>${esc(r.correctAnswer)}</strong><br/>${esc(r.explanation)}</div>${pollHtml}${r.bridge?`<div class="bridge-result">🌉 本次施工 +${r.bridge.added} 段${r.bridge.route?'｜'+esc(r.bridge.route)+' '+r.bridge.minutes+' 分鐘':''}${r.bridge.estimateExplanation?'<br/>'+esc(r.bridge.estimateExplanation):''}${r.bridge.unlocked?'<br/>🎉 捷徑已開通！':''}</div>`:''}`;
+    el.innerHTML=`<div class="result-head">${r.reason==='skipped'?'⏭️ 房主略過（免罰）':personal?(poll.myCorrect?'✅ 你答對觀戰題！':'📘 你的觀戰解題解析'):own?(r.correct?'✅ 計算正確！':'📘 解題解析'):'📖 '+esc(r.playerName||'當回合玩家')+(r.correct?' 答對了':' 的解題解析')}</div>${questionHtml}<div class="result-answer">正確答案：<strong>${esc(r.correctAnswer)}</strong><br/>${esc(r.explanation)}</div>${estimateHtml}${pollHtml}${r.bridge?`<div class="bridge-result">🌉 本次施工 +${r.bridge.added} 段${r.bridge.route?'｜'+esc(r.bridge.route)+' '+r.bridge.minutes+' 分鐘':''}${r.bridge.estimateExplanation?'<br/>'+esc(r.bridge.estimateExplanation):''}${r.bridge.unlocked?'<br/>🎉 捷徑已開通！':''}</div>`:''}`;
   }
   function landValue(p){return p.properties.reduce((sum,id)=>sum+(state.board[id]?.price||0),0);}
   function wealth(p){return p.cash+landValue(p);}

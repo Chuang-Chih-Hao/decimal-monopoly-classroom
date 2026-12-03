@@ -27,3 +27,5 @@ jobs:
         run: npx playwright install chromium
       - name: Verify responsive board and synchronized economy effects
         run: npm run test:browser
+      - name: Complete three-player browser game without forced dice
+        run: npm run test:session

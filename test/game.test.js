@@ -1417,3 +1417,32 @@ test('v3.1.0 24組路線計算及估時選項正確、無平手、無重複選�
   assert.equal(CASES.filter(q=>q.answer==='單車').length,12);assert.equal(CASES.filter(q=>q.answer==='公車').length,12);assert.equal(new Set(CASES.map(q=>q.text)).size,24);
   for(const q of CASES){assert.notEqual(q.routes[0].minutes,q.routes[1].minutes);for(const [i,r] of q.routes.entries()){assert.equal(r.minutes,r.distance/r.speed*60+r.wait);const e=estimate(q,i);assert.equal(new Set(e.options).size,4);assert.equal(e.options[e.correctIndex],r.minutes+' 分鐘');}}
 });
+
+test('v3.1.2 在線真人未擲骰30秒無罰換人，重連不誤跳',()=>{
+  const {game,room,host,student}=setup();game.tick(()=>{});
+  assert.ok(game.publicState(room,host.id).idleRollExpiresAt>=Date.now()+29000);
+  room.idleRoll.expiresAt=Date.now()-1;game.tick(()=>{});
+  assert.equal(room.currentPlayerId,student.id);assert.equal(host.cash,900);assert.equal(host.attempted,0);
+  student.connected=false;game.tick(()=>{});assert.equal(room.idleRoll,null);
+  assert.ok(room.offlineRoll.expiresAt>Date.now());
+  student.connected=true;game.tick(()=>{});assert.equal(room.offlineRoll,null);
+  assert.ok(room.idleRoll.expiresAt>Date.now());assert.equal(room.currentPlayerId,student.id);
+});
+test('v3.1.2 觀戰選項僅本人可見，揭曉後選項及正解屬於自己的題目',()=>{
+  const {game,room,host,student}=setup();game.ask(room,'bridge');
+  const q=room.pending.question;game.answer(room,host.id,q.correctIndex);
+  const e=room.pending.estimate;const choice=(e.correctIndex+1)%4;
+  game.spectatorGuess(room,student.id,choice);
+  const actor=game.publicState(room,host.id),viewer=game.publicState(room,student.id);
+  assert.equal(actor.lastResult.playerId,host.id);assert.equal(actor.lastPoll.myChoice,null);
+  assert.equal(viewer.lastPoll.myChoice,choice);assert.equal(viewer.lastPoll.myCorrect,false);
+  assert.equal(viewer.lastPoll.estimate.correctIndex,e.correctIndex);
+  assert.equal(viewer.lastPoll.choices,undefined);assert.equal(viewer.lastPoll.byViewer,undefined);
+  game.nextTurn(room,host.id);assert.equal(room.lastPoll,null);
+});
+test('v3.1.2 機器人抽牌及換人保留動畫閱讀時間',()=>{
+  const game=new GameManager();const {room,player:h}=game.newRoom('老師','capybara');const bot=game.addBot(room,h.id);
+  game.start(room,h.id);game.nextTurn(room,h.id,true);
+  game.land(room,bot,BOARD[4]);assert.ok(game.botIntent(room).delayMs>=4000);
+  room.pending=null;game.beginBetween(room);assert.ok(game.botIntent(room).delayMs>=5000);
+});
