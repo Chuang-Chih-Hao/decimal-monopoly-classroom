@@ -967,3 +967,76 @@
 /* v3.0.0 speed curriculum: known values, route and timeline */
 .speed-diagram{width:100%;box-sizing:border-box;gap:7px}.speed-diagram-rows{display:grid;gap:5px;width:100%;max-width:350px;margin:0 auto}.speed-diagram-rows>div{padding:7px 10px;border-radius:8px;background:#eaf5f3;color:#284e58;font-weight:750;font-size:13px;text-align:left;overflow-wrap:anywhere}.speed-figure-icon{font-size:30px;line-height:1.2;text-align:center}.scratchpad-diagram .speed-diagram-rows{grid-template-columns:repeat(2,minmax(0,1fr));max-width:100%;gap:3px}.scratchpad-diagram .speed-diagram-rows>div{padding:3px 5px;font-size:11px}.scratchpad-diagram .speed-diagram svg{max-height:70px}.scratchpad-diagram .speed-diagram{max-width:100%}
 @media(max-width:420px){.speed-diagram-rows>div{font-size:12px}}
+
+/* v3.0.3：全房間資產通知、完整等比例棋盤。 */
+.board-wrapper{box-sizing:border-box;width:100%;max-height:none;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:default;touch-action:pan-y;overscroll-behavior:auto;padding:6px}
+.board{flex:none;box-sizing:border-box;width:1298px;min-width:1298px;height:826px;max-width:none;border:0;padding:0;margin:0;gap:0;overflow:hidden;aspect-ratio:1298/826}
+.board .tile.tile-inspected{outline:4px solid #248e92;outline-offset:-5px;z-index:6}
+.map-tile-detail{font-size:13px;line-height:1.4;font-weight:750;color:#355468;background:#f1f8f5;border-radius:9px;padding:7px 9px;margin-top:6px;overflow-wrap:anywhere}
+.track-tools{gap:5px;margin:4px 0 6px}
+.track-instruction{font-size:12px}
+.map-zoom-label{font-size:11px;min-width:0}
+.play-grid{grid-template-columns:minmax(0,1fr) minmax(295px,340px);gap:14px}
+.board-column,.side-column{min-width:0;max-width:none}
+.side-column{grid-template-columns:minmax(0,1fr);gap:10px}
+@media(min-width:900px){
+  .app:has(#playing-screen:not([hidden])){max-width:1800px;padding-inline:16px}
+  #game-screen:has(#playing-screen:not([hidden])) .game-topbar{margin:8px 0;padding:8px 12px}
+  .app:has(#playing-screen:not([hidden])) .app-header{padding:8px 0}
+  #playing-screen .section-head{margin-bottom:5px}
+  #playing-screen .section-head h2{font-size:21px;margin:0}
+  #playing-screen .board-legend{margin:6px 0;gap:5px}
+  #playing-screen .side-column{position:sticky;top:6px;max-height:calc(100dvh - 12px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px}
+}
+@media(max-width:899px){
+  .play-grid{grid-template-columns:minmax(0,1fr);gap:8px}
+  #playing-screen .board-column{display:contents}
+  #playing-screen .section-head{margin:0;gap:4px}
+  #playing-screen .section-head h2{font-size:18px;margin:0}
+  #playing-screen .track-tools{margin:0}
+  #playing-screen .board-legend{display:none}
+  #playing-screen .history-panel{order:5}
+  #playing-screen .side-column{order:2;grid-template-columns:minmax(0,1fr)}
+  #playing-screen .my-assets-panel{order:4}
+  #playing-screen .ranking-panel{order:5}
+  #playing-screen .achievement-panel{order:6}
+  #playing-screen .teacher-panel{order:7}
+  #playing-screen .current-panel{order:0}
+  #playing-screen .question-panel{order:1}
+  #playing-screen .duel-panel{order:2}
+  #playing-screen .result-panel{order:3}
+  #game-screen:has(#playing-screen:not([hidden])) .game-topbar{margin:6px 0;padding:7px 10px}
+  .app:has(#playing-screen:not([hidden])) .app-header{padding:5px 0}
+  #playing-screen .map-tile-detail{margin-top:0}
+}
+.economy-overlay[hidden]{display:none!important}
+.economy-overlay{position:fixed;inset:0;z-index:80;display:grid;place-items:center;pointer-events:none;overflow:hidden;isolation:isolate;--effect-color:#1c925d;--effect-light:#ceffe3;--effect-dark:#075335}
+.economy-overlay.effect-loss{--effect-color:#c84a4a;--effect-light:#ffe0da;--effect-dark:#8e262b}
+.economy-overlay.effect-purchase{--effect-color:#b57a11;--effect-light:#fff0bc;--effect-dark:#75500f}
+.economy-overlay.effect-mixed{--effect-color:#377cbd;--effect-light:#e2f0ff;--effect-dark:#234e87}
+.economy-aura{position:absolute;inset:0;border:clamp(7px,1.8vw,22px) solid var(--effect-color);box-shadow:inset 0 0 80px 25px var(--effect-light);background:radial-gradient(ellipse at center,transparent 35%,var(--effect-light) 100%);opacity:.68;animation:economy-aura 2.3s ease-out both;z-index:-1}
+.economy-particles{position:absolute;inset:0;overflow:hidden;z-index:-1}
+.economy-particles span{position:absolute;left:var(--x);top:-12%;font-size:clamp(18px,4vw,46px);opacity:0;color:var(--effect-color);animation:economy-fall 1.9s var(--delay) ease-in both;will-change:transform,opacity}
+.effect-loss .economy-particles span{top:auto;bottom:-12%;animation-name:economy-rise}
+.economy-card{width:min(570px,calc(100vw - 24px));max-height:85dvh;overflow:hidden;padding:clamp(9px,2vw,20px);border:3px solid var(--effect-color);border-radius:20px;background:#fffefa;box-shadow:0 12px 45px #172a4255;color:#233b4d;animation:economy-pop .24s ease-out both}
+.economy-heading{display:flex;gap:7px;align-items:center;flex-wrap:wrap;justify-content:center;margin-bottom:8px;color:var(--effect-dark)}
+.economy-heading>span{font-size:clamp(24px,5vw,42px)}
+.economy-heading>strong{font-size:clamp(20px,4vw,30px)}
+.economy-heading>small{width:100%;text-align:center;font-size:11px;font-weight:800;letter-spacing:1px}
+.economy-rows{display:grid;gap:5px}
+.economy-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:6px 9px;border-radius:9px;background:#eef8f1;border-left:4px solid #218651}
+.economy-row.kind-loss{background:#fff0ed;border-color:#bc4949}
+.economy-row.kind-purchase{background:#fff6db;border-color:#b07b1d}
+.economy-animal{font-size:25px;line-height:1}.economy-animal img{width:29px;height:29px;object-fit:contain}
+.economy-copy,.economy-value{min-width:0;display:grid;gap:2px}
+.economy-copy strong{font-size:clamp(12px,2vw,17px);overflow-wrap:anywhere}
+.economy-copy span,.economy-value small{font-size:clamp(9px,1.5vw,12px);line-height:1.2;overflow-wrap:anywhere}
+.economy-value{text-align:right;white-space:nowrap}
+.economy-value strong{font-size:clamp(17px,4vw,27px);line-height:1;color:#087541;font-variant-numeric:tabular-nums}
+.kind-loss .economy-value strong{color:#ad3038}.kind-purchase .economy-value strong{color:#936314}
+@keyframes economy-aura{0%{opacity:.95}100%{opacity:.25}}
+@keyframes economy-fall{0%{transform:translateY(0);opacity:0}15%{opacity:.85}100%{transform:translate(var(--drift),112dvh) rotate(110deg);opacity:0}}
+@keyframes economy-rise{0%{transform:translateY(0);opacity:0}15%{opacity:.8}100%{transform:translate(var(--drift),-112dvh);opacity:0}}
+@keyframes economy-pop{from{transform:scale(.94);opacity:.2}to{transform:scale(1);opacity:1}}
+@media(max-height:550px){.economy-card{padding:7px}.economy-heading{margin-bottom:3px}.economy-heading>small{display:none}.economy-row{padding:3px 5px}.economy-rows{gap:2px}.economy-animal{font-size:18px}.economy-animal img{width:20px;height:20px}}
+@media(prefers-reduced-motion:reduce){.economy-aura,.economy-card{animation:none!important}.economy-particles{display:none}}

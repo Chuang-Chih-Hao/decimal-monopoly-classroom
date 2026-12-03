@@ -1,6 +1,6 @@
 {
   "name": "decimal-monopoly-classroom",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "description": "國小六年級｜速率富翁探險島：最多 5 位學生＋1 位房主的即時連線數學遊戲",
   "type": "commonjs",
   "main": "server.js",

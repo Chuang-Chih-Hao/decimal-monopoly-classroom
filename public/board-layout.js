@@ -19,5 +19,10 @@
     index -= COLUMNS - 1;
     return { col: COLUMNS - 1, row: index + 1 };
   }
-  return Object.freeze({ COLUMNS, ROWS, CELL, COUNT, WIDTH: COLUMNS * CELL, HEIGHT: ROWS * CELL, positionFor });
+  function fitScale(availableWidth,availableHeight){
+    if(!Number.isFinite(availableWidth)||!Number.isFinite(availableHeight)||availableWidth<=0||availableHeight<=0)return 0;
+    // 向下取整，確保任何尺寸都不會因四捨五入而溢出；不設最低縮放門檻。
+    return Math.floor(Math.min(availableWidth/(COLUMNS*CELL),availableHeight/(ROWS*CELL),1)*10000)/10000;
+  }
+  return Object.freeze({ COLUMNS, ROWS, CELL, COUNT, WIDTH: COLUMNS * CELL, HEIGHT: ROWS * CELL, positionFor, fitScale });
 });

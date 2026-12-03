@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#f6efe5" />
   <meta name="description" content="六年級速率大富翁：5 位學生與房主同時連線，練習速率、距離、時間、單位換算與生活應用。" />
   <title>速率富翁探險島｜六年級速率大富翁</title>
-  <link rel="stylesheet" href="/style.css?v=3.0.2" />
+  <link rel="stylesheet" href="/style.css?v=3.0.3" />
   <script src="/socket.io/socket.io.js" defer></script>
-  <script src="/board-layout.js?v=3.0.2" defer></script>
-  <script src="/player-colors.js?v=3.0.2" defer></script>
-  <script src="/sound.js?v=3.0.2" defer></script>
-  <script src="/scratchpad.js?v=3.0.2" defer></script>
-  <script src="/app.js?v=3.0.2" defer></script>
+  <script src="/board-layout.js?v=3.0.3" defer></script>
+  <script src="/player-colors.js?v=3.0.3" defer></script>
+  <script src="/sound.js?v=3.0.3" defer></script>
+  <script src="/scratchpad.js?v=3.0.3" defer></script>
+  <script src="/app.js?v=3.0.3" defer></script>
 </head>
 <body>
 <div class="app">
@@ -86,9 +86,10 @@
       <div class="play-grid">
         <section class="board-column">
           <div class="section-head"><div><span class="overline">SPEED ISLAND</span><h2>速率富翁地圖</h2></div><div class="game-clock-group"><div id="round-chip" class="round-chip">第 1 輪 · ♾️ 無限輪</div><div id="session-clock" class="session-clock">⏱️ 30:00</div></div></div>
-          <div class="track-tools"><span class="track-instruction">🎲 32 格經典方格棋盤 · 依裝置自動適配起始比例，換人不強制放大；可自行縮放、拖曳或滑動</span><div class="track-zoom" aria-label="棋盤視野控制"><button type="button" class="btn outline small" id="map-overview">全覽</button><button type="button" class="btn outline small" id="map-zoom-out" aria-label="縮小棋盤">−</button><span id="map-zoom-label" class="map-zoom-label" aria-live="polite">100%</span><button type="button" class="btn outline small" id="map-zoom-in" aria-label="放大棋盤">＋</button><button type="button" class="btn outline small" id="map-fullsize">🎯 聚焦目前玩家</button></div></div><div id="board-wrapper" class="board-wrapper" aria-label="棋盤可用滑動或拖曳調整位置"><div id="board" class="board" aria-label="大富翁遊戲棋盤"><div id="board-center" class="board-center"></div></div>
+          <div class="track-tools"><span class="track-instruction">🎲 32 格經典棋盤 · 自動等比例全覽，點格子查看資訊</span><div class="track-zoom"><span id="map-zoom-label" class="map-zoom-label">完整棋盤</span><button type="button" class="btn outline small" id="map-overview">重新適配</button></div></div><div id="board-wrapper" class="board-wrapper" aria-label="完整棋盤，自動等比例縮放"><div id="board" class="board" aria-label="大富翁遊戲棋盤"><div id="board-center" class="board-center"></div></div>
             <div id="map-card-reveal" class="map-card-reveal" role="status" aria-live="polite" aria-atomic="true" hidden></div>
           </div>
+          <div id="map-tile-detail" class="map-tile-detail" role="status">點選棋盤格子查看事件與房產資訊。</div>
           <div class="board-legend"><span><b class="legend-square prop"></b>可購買店面</span><span><b class="legend-square event"></b>答題事件</span><span>🏁 經過起點 +$200</span><span>⚔️ 別人的房產：繳租後雙人加賽</span><span>🚔 監獄：服刑一回合／保釋 $80</span><span>🤝 均付：支付 $120 給其他玩家</span></div>
           <section class="panel history-panel"><h3>📣 冒險紀錄 <small>最新事件置頂</small></h3><div id="history" class="history" aria-live="polite"></div></section>
         </section>
@@ -170,6 +171,7 @@
     </div>
   </section>
   <div id="event-spotlight" class="event-spotlight" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+  <div id="economy-overlay" class="economy-overlay" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   <div id="toast" class="toast" role="alert" aria-live="assertive" hidden></div>
   <footer class="footer">📚 六年級速率教學遊戲 <span>·</span> 記得先統一單位，速率＝距離 ÷ 時間！</footer>
 </div>

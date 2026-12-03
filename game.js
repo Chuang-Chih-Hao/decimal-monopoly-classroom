@@ -110,11 +110,17 @@ function requireTurn(room, playerId) {
   if (room.status !== 'playing') throw new GameError('遊戲尚未開始或已結束。');
   return p;
 }
-function changeCash(player, delta) {
+function changeCash(room, player, delta, reason='冒險收支', property=null) {
   const old = player.cash;
   player.cash = Math.max(0,old+delta);
   if(old>0 && delta<0 && player.cash===0)player.bankrupt=true;
-  return player.cash-old;
+  const actual=player.cash-old;
+  if(actual){
+    room.economyEvents??=[];
+    room.economyEvents.push({id:randomUUID(),playerId:player.id,playerName:player.name,animal:player.animal,delta:actual,balance:player.cash,reason,kind:property?'purchase':actual>0?'gain':'loss',property,at:Date.now()});
+    room.economyEvents=room.economyEvents.slice(-100);
+  }
+  return actual;
 }
 
 class GameManager {
@@ -137,7 +143,7 @@ class GameManager {
       duel:null,lastDuel:null,poll:null,lastPoll:null,lastAchievement:null,
       board: BOARD, properties:{}, pending:null, phase:'lobby',botAction:null,betweenExpiresAt:null,jailChoiceExpiresAt:null,lastCard:null,
       finishReason:null,bankruptPlayerId:null,lastQuestionIds:{},
-      lastRoll:null, lastResult:null, log:[], questionQueues:{},
+      lastRoll:null, lastResult:null, log:[], economyEvents:[], questionQueues:{},
       updatedAt:Date.now(), createdAt:Date.now(), rankings:[]
     };
     this.rooms.set(code, room);
@@ -321,7 +327,7 @@ class GameManager {
     room.durationMinutes=durationMinutes;room.endsAt=Date.now()+durationMinutes*60*1000;
     room.bonusStage=0;room.duel=null;room.lastDuel=null;room.poll=null;room.lastPoll=null;room.lastAchievement=null;
     room.turnIndex=0; room.currentPlayerId=room.players[0].id;
-    room.properties={}; room.pending=null; room.lastRoll=null; room.lastResult=null;
+    room.properties={}; room.pending=null; room.lastRoll=null; room.lastResult=null;room.economyEvents=[];
     room.questionQueues={};room.lastQuestionIds={};room.rankings=[];room.botAction=null;room.betweenExpiresAt=null;
     room.jailChoiceExpiresAt=null;room.lastCard=null;room.finishReason=null;room.bankruptPlayerId=null;
     room.players.forEach(p=>{p.cash=money;p.properties=[];p.position=0;p.correct=0;p.attempted=0;p.answerHistory=[];p.reflection=null;p.missedTurns=0;p.jailed=false;p.bailPurchaseBan=false;p.bankrupt=false;p.rentShield=0;p.achievements=[];p.titleId=null;p.spectatorCorrect=0;p.spectatorAttempted=0;});
@@ -458,7 +464,7 @@ class GameManager {
     player.position=next; room.lastRoll={id:randomUUID(),playerId,die,from:prev,position:next,at:Date.now()};
     room.lastResult=null;
     if (prev+die>=BOARD.length) {
-      changeCash(player,200);
+      changeCash(room,player,200,'經過起點');
       message(room, `🏁 ${player.name} 經過起點，領到 $200。`);
     }
     const tile=BOARD[next];
@@ -502,7 +508,7 @@ class GameManager {
         this.beginBetween(room);return;
       }
       if (player.cash>tile.rent) {
-        changeCash(player,-tile.rent);changeCash(owner,tile.rent);
+        changeCash(room,player,-tile.rent,'支付租金：'+tile.name);changeCash(room,owner,tile.rent,'收取租金：'+tile.name);
         message(room, `🏠 ${player.name} 支付 $${tile.rent} 過路費給屋主 ${owner.name}。`);
         this.beginDuel(room,player,owner,tile);return;
       }
@@ -510,10 +516,10 @@ class GameManager {
       this.ask(room,'rescue',{cause:'rent',rent:tile.rent,ownerId,tileId:tile.id},{label:'過路費救援'});
       return;
     }
-    if(type==='rest') {changeCash(player,30);message(room, `🌈 ${player.name} 休息補給，得到 $30。`); this.beginBetween(room);return;}
+    if(type==='rest') {changeCash(room,player,30,'休息補給');message(room, `🌈 ${player.name} 休息補給，得到 $30。`); this.beginBetween(room);return;}
     if(type==='start') {message(room, '🏁 起點！別忘了經過起點時會領到薪水。');this.beginBetween(room);return;}
     if(type==='tax') {
-      if(player.cash>60) {changeCash(player,-60);message(room, `🧾 ${player.name} 繳交稅金 $60。`);this.beginBetween(room);}
+      if(player.cash>60) {changeCash(room,player,-60,'繳交稅金');message(room, `🧾 ${player.name} 繳交稅金 $60。`);this.beginBetween(room);}
       else {this.ask(room,'rescue',{cause:'tax',rent:60},{label:'稅金救援'});}
       return;
     }
@@ -562,7 +568,7 @@ class GameManager {
           const spectator=room.players.find(p=>p.id===id);
           if(!spectator)continue;
           spectator.spectatorAttempted++;
-          if(index===q.correctIndex){spectator.spectatorCorrect++;if(!spectator.isBot){changeCash(spectator,SPECTATOR_REWARD);message(room,'💡 '+spectator.name+' 觀戰答對，獲得 $'+SPECTATOR_REWARD+'。');}}
+          if(index===q.correctIndex){spectator.spectatorCorrect++;if(!spectator.isBot){changeCash(room,spectator,SPECTATOR_REWARD,'觀戰答對');message(room,'💡 '+spectator.name+' 觀戰答對，獲得 $'+SPECTATOR_REWARD+'。');}}
           this.checkAchievements(room,spectator);
         }
       }else room.lastPoll=null;
@@ -588,7 +594,7 @@ class GameManager {
         return;
       }
       const reward=nextCount===2?140:nextCount===1?45:-90;
-      const applied=changeCash(player,reward);
+      const applied=changeCash(room,player,reward,'Boss 挑戰');
       message(room, `🐉 Boss 挑戰完成！答對 ${nextCount}/2 題，${applied>=0?'獲得':'失去'} $${Math.abs(applied)}。`);
       this.beginBetween(room);return;
     }
@@ -607,16 +613,16 @@ class GameManager {
       const {cause,rent,ownerId}=pending.context;
       if(cause==='rent') {
         const paid=Math.min(rent,correct?Math.max(0,player.cash-CASH_RESERVE):player.cash);
-        changeCash(player,-paid);
+        changeCash(room,player,-paid,'租金救援');
         const owner=room.players.find(p=>p.id===ownerId);
-        if(owner) changeCash(owner,correct?rent:paid);
+        if(owner) changeCash(room,owner,correct?rent:paid,'救援租金收入');
         if(!correct) player.missedTurns++;
         message(room, correct
           ? `🛟 救援成功！${player.name} 支出 $${paid}，學習基金補足 $${rent-paid}，屋主獲得完整租金；保留現金，本次免加賽。`
           : `💸 救援未成功：${player.name} 支出現金 $${paid}，並暫停下次擲骰一次。`);
       } else {
         const paid=Math.min(correct?Math.max(0,player.cash-CASH_RESERVE):player.cash,correct?30:60);
-        changeCash(player,-paid);
+        changeCash(room,player,-paid,'稅金救援');
         if(!correct) player.missedTurns++;
         message(room, `🧾 ${correct?'答對減半':'未答對'}，${player.name} 實際繳出 $${paid}${correct?'':'，並暫停下次擲骰一次'}。`);
       }
@@ -636,7 +642,7 @@ class GameManager {
       ? pending.context.card[correct?'success':'fail']
       : (rules[pending.type]?.[correct?0:1] ?? 0);
     const bonus=correct?room.bonusStage*15:0;
-    const actual=changeCash(player,delta+bonus);
+    const actual=changeCash(room,player,delta+bonus,pending.context.card?.title||'數學挑戰結算');
     if(pending.context.card)message(room,'🎴 '+player.name+' 的「'+pending.context.card.title+'」挑戰結果已揭曉。');
     message(room, `${correct?'🌟':'📦'} ${player.name} ${actual>0?`獲得 $${actual}`:actual<0?`失去 $${-actual}`:'金額不變'}${bonus?`（含終盤加碼 $${bonus}）`:''}。`);
     this.beginBetween(room);
@@ -666,9 +672,9 @@ class GameManager {
     const others=room.players.filter(p=>p.id!==payer.id);
     const amount=Math.min(SHARE_TOTAL,payer.cash);
     if(!others.length || amount<=0){this.beginBetween(room);return;}
-    const paid=-changeCash(payer,-amount);
+    const paid=-changeCash(room,payer,-amount,'均付分享站');
     const each=Math.floor(paid/others.length),extra=paid%others.length;
-    for(let i=0;i<others.length;i++)changeCash(others[i],each+(i<extra?1:0));
+    for(let i=0;i<others.length;i++)changeCash(room,others[i],each+(i<extra?1:0),'均付分享站');
     message(room,`🤝 ${payer.name} 在均付分享站支出 ${paid}，由其他 ${others.length} 位玩家均分（每人至少 ${each}）。`);
     this.beginBetween(room);
   }
@@ -678,7 +684,7 @@ class GameManager {
     if(room.phase!=='jail-choice'||!player.jailed)throw new GameError('目前沒有等待選擇的監獄事件。');
     if(payBail){
       if(player.cash<JAIL_BAIL)throw new GameError('現金不足，無法支付保釋金，請服刑一回合。');
-      changeCash(player,-JAIL_BAIL);
+      changeCash(room,player,-JAIL_BAIL,'監獄保釋');
       player.jailed=false;player.bailPurchaseBan=true;room.jailChoiceExpiresAt=null;
       message(room,`🚔 ${player.name} 支付 ${JAIL_BAIL} 保釋出獄；本回合留有前科，不可以購買新房產。`);
       if(this.checkBankruptcy(room))return;
@@ -712,27 +718,27 @@ class GameManager {
         target=others[Math.floor(Math.random()*others.length)];
         const payer=card.effect==='steal'?target:player;
         const receiver=card.effect==='steal'?player:target;
-        amount=-changeCash(payer,-Math.min(card.amount,payer.cash));
-        changeCash(receiver,amount);
+        amount=-changeCash(room,payer,-Math.min(card.amount,payer.cash),card.title);
+        changeCash(room,receiver,amount,card.title);
       }
     }else if(card.effect==='collect-all'){
       for(const other of room.players){
         if(other.id===player.id)continue;
-        const paid=-changeCash(other,-Math.min(card.amount,other.cash));
-        changeCash(player,paid);amount+=paid;
+        const paid=-changeCash(room,other,-Math.min(card.amount,other.cash),card.title);
+        changeCash(room,player,paid,card.title);amount+=paid;
       }
     }else if(card.effect==='give-all'){
       for(const other of room.players){
         if(other.id===player.id)continue;
-        const paid=-changeCash(player,-Math.min(card.amount,player.cash));
-        changeCash(other,paid);amount+=paid;
+        const paid=-changeCash(room,player,-Math.min(card.amount,player.cash),card.title);
+        changeCash(room,other,paid,card.title);amount+=paid;
       }
     }else if(card.effect==='rent-shield'){
       player.rentShield=1;
     }else if(card.effect==='skip-turn'){
       player.missedTurns=Math.min(2,player.missedTurns+1);
-    }else if(card.effect==='gain')amount=changeCash(player,card.amount);
-    else amount=-changeCash(player,-card.amount);
+    }else if(card.effect==='gain')amount=changeCash(room,player,card.amount,card.title);
+    else amount=-changeCash(room,player,-card.amount,card.title);
     record.amount=amount;record.targetName=target?.name||null;
     if(card.effect==='steal')record.outcome=target?'從 '+target.name+' 取得 $'+amount:'目前無可轉移的金錢';
     else if(card.effect==='lose-to')record.outcome=target?'支付 '+target.name+' $'+amount:'目前無接收對象';
@@ -796,7 +802,7 @@ class GameManager {
     const winner=room.players.find(p=>p.id===winnerId);
     const loser=room.players.find(p=>p.id===loserId);
     const paid=winner&&loser?Math.min(d.stake,loser.cash):0;
-    if(paid){changeCash(loser,-paid);changeCash(winner,paid);}
+    if(paid){changeCash(room,loser,-paid,'雙人對決');changeCash(room,winner,paid,'雙人對決');}
     room.lastDuel={id:d.id,mode:d.mode,at:Date.now(),winnerId:winnerId||null,
       loserId,paid,stake:d.stake,reason,round:d.round,lastExchange:d.lastExchange};
     if(winner&&loser)message(room, `🏆 ${winner.name} 對戰獲勝！${loser.name} 額外補貼 $${paid}（約定最多 $${d.stake}；現金不足不欠款）。`);
@@ -821,7 +827,7 @@ class GameManager {
     if(buy) {
       if(room.pending.expiresAt<=Date.now())throw new GameError('購地時間已結束。');
       if(room.properties[tile.id] || player.cash<tile.price+CASH_RESERVE) throw new GameError('房產已售出或購買後不足 $50 周轉金。');
-      changeCash(player,-tile.price);
+      changeCash(room,player,-tile.price,'購買房產',{id:tile.id,name:tile.name,price:tile.price,rent:tile.rent,icon:tile.icon});
       player.properties.push(tile.id);
       room.properties[tile.id]=player.id;
       this.checkAchievements(room,player);
@@ -918,7 +924,7 @@ class GameManager {
     if(room.status!=='finished') throw new GameError('請先結束這一局。');
     room.status='lobby';room.phase='lobby';room.currentPlayerId=null;room.offlineRoll=null;
     room.round=1;room.rankings=[];room.pending=null;room.properties={};room.botAction=null;room.betweenExpiresAt=null;room.jailChoiceExpiresAt=null;room.lastCard=null;room.finishReason=null;room.bankruptPlayerId=null;room.lastQuestionIds={};
-    room.lastRoll=null;room.lastResult=null;room.duel=null;room.lastDuel=null;room.endsAt=null;room.bonusStage=0;room.questionQueues={};room.poll=null;room.lastPoll=null;room.lastAchievement=null;
+    room.lastRoll=null;room.lastResult=null;room.economyEvents=[];room.duel=null;room.lastDuel=null;room.endsAt=null;room.bonusStage=0;room.questionQueues={};room.poll=null;room.lastPoll=null;room.lastAchievement=null;
     room.players.forEach(p=>{p.cash=0;p.properties=[];p.position=0;p.missedTurns=0;p.correct=0;p.attempted=0;p.answerHistory=[];p.reflection=null;p.achievements=[];p.titleId=null;p.jailed=false;p.bailPurchaseBan=false;p.bankrupt=false;p.rentShield=0;p.spectatorCorrect=0;p.spectatorAttempted=0;});
     message(room,'🔁 房主已開啟下一局，所有玩家保留座位。');
   }
@@ -946,7 +952,7 @@ class GameManager {
         myChoice:viewerId&&Object.hasOwn(room.poll.choices,viewerId)?room.poll.choices[viewerId]:null}:null,
       lastPoll:room.lastPoll?{id:room.lastPoll.id,questionId:room.lastPoll.questionId,total:room.lastPoll.total,
         correctCount:room.lastPoll.correctCount,myCorrect:viewerId&&Object.hasOwn(room.lastPoll.byViewer,viewerId)?room.lastPoll.byViewer[viewerId]:null}:null,
-      board:BOARD,properties:room.properties,lastRoll:room.lastRoll,lastResult:room.lastResult,lastDuel:room.lastDuel,lastCard:room.lastCard,
+      board:BOARD,properties:room.properties,economyEvents:(room.economyEvents||[]).map(event=>({...event})),lastRoll:room.lastRoll,lastResult:room.lastResult,lastDuel:room.lastDuel,lastCard:room.lastCard,
       duel:room.duel&&{id:room.duel.id,mode:room.duel.mode,round:room.duel.round,maxRounds:room.duel.maxRounds,
         renterId:room.duel.renterId,ownerId:room.duel.ownerId,tileId:room.duel.tileId,
         ready:{renter:Object.hasOwn(room.duel.choices,room.duel.renterId),owner:Object.hasOwn(room.duel.choices,room.duel.ownerId)},

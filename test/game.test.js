@@ -1345,3 +1345,36 @@ test('v3.0.2 共同作答等待期間觀戰者離線即結算，未作答不扣�
   assert.equal(student.cash,900);
   assert.equal(student.spectatorAttempted,0);
 });
+
+test('v3.0.3 金流廣播由伺服器記錄實際收支與房產，房主及學生收到相同事件',()=>{
+  const {game,room,host,student}=setup();
+  assert.equal(game.publicState(room,host.id).economyEvents.length,0);
+  forceDie(game,room,host.id,1);
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
+  game.decideBuy(room,host.id,true);
+  const event=room.economyEvents.at(-1);
+  assert.equal(event.kind,'purchase');assert.equal(event.delta,-BOARD[1].price);
+  assert.equal(event.property.name,BOARD[1].name);assert.equal(event.property.rent,BOARD[1].rent);
+  assert.equal(event.balance,host.cash);
+  assert.deepEqual(game.publicState(room,host.id).economyEvents,game.publicState(room,student.id).economyEvents);
+  game.nextTurn(room,host.id);
+  forceDie(game,room,student.id,1);
+  const changes=room.economyEvents.slice(-2);
+  assert.deepEqual(changes.map(e=>e.delta),[-BOARD[1].rent,BOARD[1].rent]);
+  assert.deepEqual(changes.map(e=>e.kind),['loss','gain']);
+  assert.notEqual(changes[0].id,changes[1].id);
+});
+test('v3.0.3 觀戰金流、起點及落點同次變動不可互相抵銷或漏掉',()=>{
+  const {game,room,host,student}=setup();
+  host.position=31;forceDie(game,room,host.id,3);
+  game.spectatorGuess(room,student.id,chooseCorrect(room));
+  game.answer(room,host.id,chooseCorrect(room));
+  const events=room.economyEvents;
+  assert.ok(events.some(e=>e.playerId===host.id&&e.delta===200&&e.reason==='經過起點'));
+  assert.ok(events.some(e=>e.playerId===student.id&&e.delta===10));
+  assert.ok(events.some(e=>e.playerId===host.id&&e.delta===50));
+  assert.equal(new Set(events.map(e=>e.id)).size,events.length);
+  game.finishByHost(room,host.id);
+  assert.equal(game.publicState(room,student.id).economyEvents.length,events.length);
+  game.reset(room,host.id);assert.equal(room.economyEvents.length,0);
+});

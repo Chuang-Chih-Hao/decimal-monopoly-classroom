@@ -37,9 +37,9 @@ test('所有 12 隻動物都有唯一且固定的代表色與中文色名',()=>{
   colors.forEach(c=>{assert.match(c.hex,/^#[0-9A-Fa-f]{6}$/);assert.ok(c.name.endsWith('色'));});
 });
 
-test('網頁會載入地圖與色票，具有聚焦、自由縮放及我的資產明細',()=>{
+test('網頁會載入地圖與色票，具有完整全覽、格子提示及我的資產明細',()=>{
   for(const src of ['/board-layout.js','/player-colors.js','/app.js'])assert.ok(index.includes(`src="${src}?v=`));
-  for(const id of ['map-overview','map-zoom-in','map-zoom-out','map-zoom-label','map-fullsize','board-wrapper','my-assets-panel']) assert.ok(index.includes(`id="${id}"`),id);
+  for(const id of ['map-overview','map-zoom-label','map-tile-detail','board-wrapper','my-assets-panel']) assert.ok(index.includes(`id="${id}"`),id);
   assert.ok(app.includes('focusKey=state.currentPlayerId'), '應在換人時才自動聚焦');
   assert.ok(app.includes('function renderMyAssets()'));
   assert.ok(app.includes('function setMapZoom('));
@@ -519,35 +519,25 @@ test('v1.8.2 每次完成回合會顯示 60 秒自動換人倒數',()=>{
   assert.ok(app.includes("request('next')"));
 });
 
-test('v1.8.2 地圖依裝置初始適配、不再在換人或選房產時強制縮放',()=>{
-  const focus=app.slice(app.indexOf('function renderBoard(){'),app.indexOf('function focusMapTile('));
-  const asset=app.slice(app.indexOf('function renderMyAssets(){'),app.indexOf('function renderScoreboard(){'));
-  assert.ok(app.includes('function responsiveMapZoom(){'));
-  assert.ok(app.includes('function fitMapToDevice(){'));
-  assert.ok(app.includes('window.addEventListener(\'resize\''));
-  assert.ok(app.includes('mapZoomManual=true'));
-  assert.ok(app.includes('if(!mapZoomInitialized)fitMapToDevice();'));
-  assert.ok(app.includes("setMapZoom(responsiveMapZoom(),{keepCenter:true})"));
-  assert.doesNotMatch(focus,/if\(mapZoom<1\)setMapZoom\(1/);
-  assert.doesNotMatch(asset,/setMapZoom\(1\)/);
-  const control=app.slice(app.indexOf("$('map-fullsize').addEventListener"),app.indexOf('// 電腦可按住滑鼠'));
-  assert.ok(control.includes('focusMapTile(activePlayer()?.position'));
-  assert.doesNotMatch(control,/setMapZoom\(Math\.max\(1,mapZoom\)\)/);
-  for(const id of ['map-zoom-in','map-zoom-out','map-overview','map-fullsize'])
-    assert.ok(index.includes('id="'+id+'"'));
+test('v3.0.3 棋盤持續適配容器及視窗，無強制捲動與拖曳',()=>{
+  assert.ok(app.includes('layout.fitScale(availableWidth,availableHeight)'));
+  assert.ok(app.includes('new ResizeObserver(resizeBoard)'));
+  assert.ok(app.includes('window.visualViewport'));
+  assert.doesNotMatch(app,/mapZoomManual|boardWrapper\.scrollTo|wrapper\.scrollTo|scrollIntoView/);
+  assert.doesNotMatch(index,/id="map-zoom-in"|id="map-zoom-out"|id="map-fullsize"/);
+  assert.match(css,/\.board-wrapper\{box-sizing:border-box;[^}]*overflow:hidden/);
+  assert.match(css,/\.board\{flex:none;[^}]*width:1298px;[^}]*height:826px/);
 });
-
-test('v1.8.2 手機初始比例有可讀下限，桌面按容器比例調整',()=>{
-  const snippet=app.slice(app.indexOf('const clampZoom='),app.indexOf('function setMapZoom('));
-  assert.ok(snippet.includes('Math.max(.35,Math.min(.98,available/layout.WIDTH))'));
-  const factory=new Function('boardWrapper','layout',snippet+'\nreturn responsiveMapZoom;');
-  const mobile=factory({clientWidth:375},{WIDTH:1450});
-  const desktop=factory({clientWidth:1150},{WIDTH:1450});
-  assert.equal(mobile(),.35);
-  assert.ok(desktop()>.7&&desktop()<.9);
-  assert.ok(desktop()>mobile());
+test('v3.0.3 直式、橫式與桌面均等比例完整適配32格棋盤',()=>{
+  for(const [w,h] of [[308,260],[350,250],[680,260],[900,400],[1400,900],[200,120]]){
+    const scale=layout.fitScale(w,h);
+    assert.ok(scale>0&&scale<=1);
+    assert.ok(layout.WIDTH*scale<=w+1e-8);
+    assert.ok(layout.HEIGHT*scale<=h+1e-8);
+  }
+  assert.ok(layout.fitScale(308,260)<.35);
+  assert.equal(layout.fitScale(0,300),0);
 });
-
 // v1.8.3：購地通知原本任意依字數切割，導致同一句大小字混用。
 test('v1.8.3 購地成功的玩家、店面、過路費都在同一段完整說明',()=>{
   const start=app.indexOf('function spotlightFromLog(text){');
@@ -591,7 +581,7 @@ test('v1.8.3 其他長事件也不截斷，且標題與訊息有獨立一致的�
   assert.match(css,/\.event-spotlight \.spotlight-copy \.spotlight-detail\s*\{[^}]*font-size:/);
   assert.match(css,/\.spotlight-detail\s*\{[^}]*overflow-wrap:anywhere/);
   assert.match(css,/@media\(max-width:640px\)\{[^}]*\.event-spotlight \.spotlight-copy \.spotlight-title/);
-  assert.ok(index.includes('/app.js?v=3.0.2'));
+  assert.ok(index.includes('/app.js?v=3.0.3'));
 });
 
 
@@ -602,7 +592,7 @@ test('v1.9.0 32 格地圖依舊保留 11×7 外圈與手機縮放控制',()=>{
   assert.ok(index.includes('32 格經典'));
   assert.ok(app.includes('[0,10,16,26].includes(tile.id)'));
   for(const tile of ['jail','share'])assert.ok(app.includes("theme:'"+tile+"'"));
-  for(const id of ['map-zoom-out','map-zoom-in','map-overview','map-fullsize'])
+  for(const id of ['map-overview','map-tile-detail','map-zoom-label'])
     assert.ok(index.includes('id="'+id+'"'));
 });
 
@@ -716,7 +706,7 @@ test('v2.2.0 答題時可開啟個人計算紙，題目在上方，畫布和簡�
     'scratchpad-canvas','scratchpad-calculator','scratchpad-undo','scratchpad-clear','scratchpad-calc-display'])
     assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
   assert.ok(html.indexOf('scratchpad-question-box')<html.indexOf('scratchpad-canvas'));
-  assert.ok(html.includes('/scratchpad.js?v=3.0.2'));
+  assert.ok(html.includes('/scratchpad.js?v=3.0.3'));
   assert.ok(app.includes('id="scratchpad-open"'));
   assert.ok(app.includes('window.CircleScratchpad?.open'));
   assert.ok(app.includes('window.CircleScratchpad?.sync'));
@@ -777,4 +767,15 @@ test('v3.0.2 離線擲骰有可見等待及無罰換人倒數',()=>{
   assert.ok(source.includes('offlineRollExpiresAt'));
   assert.ok(source.includes('offline-roll-timer'));
   assert.ok(source.includes('逾時自動換人（不扣款）'));
+});
+
+test('v3.0.3 全螢幕資產特效支援收支、房產、轉帳、排隊和無障礙降動態',()=>{
+  assert.ok(index.includes('id="economy-overlay"'));
+  assert.ok(app.includes('enqueueEconomyEffects(previous,next)'));
+  assert.ok(app.includes('resetEconomyEffects(next)'));
+  assert.ok(app.includes('economyQueue.shift()'));
+  assert.ok(app.includes('e.property.rent'));
+  assert.match(css,/\.economy-overlay\{position:fixed;inset:0;[^}]*pointer-events:none/);
+  for(const kind of ['loss','purchase','mixed'])assert.ok(css.includes('.economy-overlay.effect-'+kind));
+  assert.ok(css.includes('.economy-particles{display:none}'));
 });

@@ -1,7 +1,7 @@
 /* 速率富翁前端：所有資產、擲骰、判分都以伺服器狀態為準。 */
 (() => {
   'use strict';
-  const CLIENT_VERSION='3.0.2';
+  const CLIENT_VERSION='3.0.3';
   const socket=io({transports:['websocket','polling'],reconnection:true});
   const sound=window.DecimalMonopolyAudio;
   const playSound=(kind,detail)=>sound?.play(kind,detail);
@@ -59,11 +59,11 @@
   let selectedAnimal='capybara';
   let mapZoom=1;
   let mapZoomInitialized=false;
-  let mapZoomManual=false;
   let mapFocusKey=null;
   let state=null,me=null;
   let toastTimer;
   let spotlightTimer;
+  let economyTimer=null,economyQueue=[],seenEconomyIds=new Set();
   let seenRollId=null;
   let seenLogId=null;
   let seenAchievementId=null;
@@ -235,17 +235,54 @@
     const el=$('toast');el.textContent=text;el.classList.toggle('error',error);el.hidden=false;
     clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,4300);
   }
+  function resetEconomyEffects(next=null){
+    clearTimeout(economyTimer);economyTimer=null;economyQueue=[];
+    seenEconomyIds=new Set((next?.economyEvents||[]).map(e=>e.id));
+    const view=$('economy-overlay');if(view){view.hidden=true;view.replaceChildren();}
+  }
+  function enqueueEconomyEffects(previous,next){
+    if(!previous||previous.code!==next.code||previous.status!=='playing'){
+      resetEconomyEffects(next);return;
+    }
+    if(!['playing','finished'].includes(next.status)){resetEconomyEffects(next);return;}
+    const fresh=(next.economyEvents||[]).filter(e=>!seenEconomyIds.has(e.id));
+    seenEconomyIds=new Set((next.economyEvents||[]).map(e=>e.id));
+    if(fresh.length){economyQueue.push(fresh);flushEconomyEffects();}
+  }
+  function flushEconomyEffects(){
+    if(economyTimer||activeRollAnimation||!economyQueue.length)return;
+    const view=$('economy-overlay');if(!view)return;
+    // 同一次伺服器廣播的轉帳一起顯示；連續事件排隊，避免覆蓋漏播。
+    const batch=economyQueue.shift();
+    const rows=new Map();
+    for(const e of batch){
+      const key=e.playerId+':'+e.kind+':'+e.reason+':'+(e.property?.id??'');
+      if(rows.has(key)){const row=rows.get(key);row.delta+=e.delta;row.balance=e.balance;}
+      else rows.set(key,{...e});
+    }
+    const entries=[...rows.values()];
+    const kinds=new Set(entries.map(e=>e.kind));
+    const kind=kinds.size>1?'mixed':entries[0].kind;
+    const title={gain:'金幣收入！',loss:'金幣支出！',purchase:'新房產入手！',mixed:'冒險資產變動！'}[kind];
+    const icons={gain:'💰',loss:'💸',purchase:'🏠',mixed:'↔'};
+    const particle={gain:'🪙',loss:'✦',purchase:'🏠',mixed:'✦'}[kind];
+    view.className='economy-overlay effect-'+kind;
+    view.innerHTML=`<div class="economy-aura" aria-hidden="true"></div><div class="economy-particles" aria-hidden="true">${Array.from({length:14},(_,i)=>`<span style="--x:${(i*37)%96}%;--delay:${(i%6)*.09}s;--drift:${i%2?45:-45}px">${particle}</span>`).join('')}</div><div class="economy-card"><div class="economy-heading"><span aria-hidden="true">${icons[kind]}</span><strong>${title}</strong><small>全房間同步通知</small></div><div class="economy-rows">${entries.map(e=>`<div class="economy-row kind-${e.kind}"><span class="economy-animal">${animalHtml(e.animal)}</span><div class="economy-copy"><strong>${esc(e.playerName)}</strong><span>${esc(e.property?'買下 '+e.property.name:e.reason)}${e.property?' · 租金 '+money(e.property.rent):''}</span></div><div class="economy-value"><strong>${e.delta>0?'+':'−'}${money(Math.abs(e.delta))}</strong><small>現金 ${money(e.balance)}</small></div></div>`).join('')}</div></div>`;
+    view.hidden=false;
+    economyTimer=setTimeout(()=>{view.hidden=true;view.replaceChildren();economyTimer=null;flushEconomyEffects();},entries.length>4?3200:2300);
+  }
   function showEntry(){ $('entry-screen').hidden=false;$('game-screen').hidden=true; }
   function saveSession(data){
     tokenData={code:data.code,token:data.token,id:data.id};me=data.id;
     try{localStorage.setItem('decimal-monopoly-session',JSON.stringify(tokenData));}catch{}
   }
   function clearSession(){
+    resetEconomyEffects();
     animationNonce++;activeRollAnimation=null;deferredFeedback=null;
     seenCardId=null;queuedCardReveal=null;clearTimeout(cardRevealTimer);
     if($('map-card-reveal'))$('map-card-reveal').hidden=true;
     window.CircleScratchpad?.sync(null);
-    seenRollId=null;seenLogId=null;seenDuelResultId=null;seenAchievementId=null;mapFocusKey=null;mapZoom=1;mapZoomInitialized=false;mapZoomManual=false;reflectionDirty=false;
+    seenRollId=null;seenLogId=null;seenDuelResultId=null;seenAchievementId=null;mapFocusKey=null;mapZoom=1;mapZoomInitialized=false;reflectionDirty=false;
     $('event-spotlight').hidden=true;
     tokenData=null;me=null;state=null;
     try{localStorage.removeItem('decimal-monopoly-session');}catch{}
@@ -253,11 +290,12 @@
   }
   // 首次加入／重新連線時，以伺服器畫面為準，不重播已經結束的擲骰。
   function setInitialState(next){
+    resetEconomyEffects(next);
     animationNonce++;activeRollAnimation=null;deferredFeedback=null;
     seenCardId=next.lastCard?.id||null;queuedCardReveal=null;clearTimeout(cardRevealTimer);
     if($('map-card-reveal'))$('map-card-reveal').hidden=true;
     window.CircleScratchpad?.sync(null);
-    state=next;mapFocusKey=null;mapZoomInitialized=false;mapZoomManual=false;reflectionDirty=false;
+    state=next;mapFocusKey=null;mapZoomInitialized=false;reflectionDirty=false;
     seenRollId=next.lastRoll?.id??null;
     seenDuelResultId=next.lastDuel?.id??null;
     seenLogId=next.log?.[0]?.id??null;
@@ -512,72 +550,35 @@
   }
   renderAnimalPicker();
   const boardWrapper=$('board-wrapper');
-  const clampZoom=value=>Math.min(1.65,Math.max(.25,Math.round(value*100)/100));
-  // 初始比例依棋盤容器寬度決定。較窄裝置至少保留可辨識的格子尺寸，
-  // 不會在每次換人或選取房產時強制切回 100%。
+  // 棋盤永遠完整顯示；只用等比例 CSS zoom，不拖曳、不平移、不強制聚焦。
   function responsiveMapZoom(){
-    const available=Math.max(1,boardWrapper.clientWidth-18);
-    return clampZoom(Math.max(.35,Math.min(.98,available/layout.WIDTH)));
+    const style=getComputedStyle(boardWrapper);
+    const availableWidth=boardWrapper.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-2;
+    const viewportHeight=window.visualViewport?.height||window.innerHeight;
+    const top=boardWrapper.getBoundingClientRect().top+window.scrollY;
+    const availableHeight=window.innerWidth>=900?Math.max(160,viewportHeight-top-18):Math.max(100,viewportHeight*.54);
+    return layout.fitScale(availableWidth,availableHeight);
   }
   function fitMapToDevice(){
     if(!boardWrapper.clientWidth)return;
+    const scale=responsiveMapZoom();if(scale<=0)return;
     mapZoomInitialized=true;
-    setMapZoom(responsiveMapZoom(),{keepCenter:false});
+    setMapZoom(scale);
   }
-  function setMapZoom(value,{keepCenter=true}={}){
-    const board=$('board');
-    const oldZoom=mapZoom;
-    const oldLeft=boardWrapper.scrollLeft,oldTop=boardWrapper.scrollTop;
-    mapZoom=clampZoom(value);
-    board.style.zoom=String(mapZoom);
-    $('map-zoom-label').textContent=`${Math.round(mapZoom*100)}%`;
-    if(keepCenter && oldZoom>0){
-      boardWrapper.scrollLeft=(oldLeft+boardWrapper.clientWidth/2)*mapZoom/oldZoom-boardWrapper.clientWidth/2;
-      boardWrapper.scrollTop=(oldTop+boardWrapper.clientHeight/2)*mapZoom/oldZoom-boardWrapper.clientHeight/2;
-    }
+  function setMapZoom(value){
+    mapZoom=value;
+    const board=$('board');board.style.zoom=String(mapZoom);
+    $('map-zoom-label').textContent=`完整棋盤 · ${Math.round(mapZoom*100)}%`;
   }
-  function adjustZoom(value){
-    if(activeRollAnimation){showToast('棋子移動結束後就能自由縮放。');return;}
-    mapZoomManual=true;
-    setMapZoom(value);
-  }
-  $('map-overview').addEventListener('click',()=>{
-    if(activeRollAnimation){showToast('棋子移動結束後就能切換全覽。');return;}
-    const x=(boardWrapper.clientWidth-24)/layout.WIDTH;
-    const y=(Math.min(boardWrapper.clientHeight||590,window.innerWidth<=650?480:590)-24)/layout.HEIGHT;
-    mapZoomManual=true;
-    setMapZoom(Math.min(.96,x,y),{keepCenter:false});
-    boardWrapper.scrollTo({left:0,top:0,behavior:'auto'});
+  function resizeBoard(){if(state?.status==='playing')fitMapToDevice();}
+  window.addEventListener('resize',resizeBoard);
+  window.visualViewport?.addEventListener('resize',resizeBoard);
+  if(window.ResizeObserver)new ResizeObserver(resizeBoard).observe(boardWrapper);
+  $('map-overview').addEventListener('click',fitMapToDevice);
+  $('board').addEventListener('click',event=>{
+    const tile=event.target.closest('[data-tile-id]');
+    if(tile)focusMapTile(Number(tile.dataset.tileId));
   });
-  $('map-zoom-in').addEventListener('click',()=>adjustZoom(mapZoom+.15));
-  $('map-zoom-out').addEventListener('click',()=>adjustZoom(mapZoom-.15));
-  $('map-fullsize').addEventListener('click',()=>{
-    if(activeRollAnimation){showToast('棋子移動結束後即可重新聚焦。');return;}
-    focusMapTile(activePlayer()?.position??0,'smooth');
-  });
-  window.addEventListener('resize',()=>{
-    // 只在尚未手動縮放的情況下跟隨裝置尺寸，保留玩家按 +/- 設定的比例。
-    if(state?.status==='playing'&&mapZoomInitialized&&!mapZoomManual&&!activeRollAnimation){
-      setMapZoom(responsiveMapZoom(),{keepCenter:true});
-    }
-  });
-  // 電腦可按住滑鼠拖曳棋盤，手機和平板則使用原生觸控滑動。
-  let pan=null;
-  boardWrapper.addEventListener('pointerdown',e=>{
-    if(e.pointerType!=='mouse'||e.button!==0)return;
-    pan={id:e.pointerId,x:e.clientX,y:e.clientY,left:boardWrapper.scrollLeft,top:boardWrapper.scrollTop};
-    boardWrapper.classList.add('is-dragging');
-    boardWrapper.setPointerCapture(e.pointerId);
-  });
-  boardWrapper.addEventListener('pointermove',e=>{
-    if(!pan||pan.id!==e.pointerId)return;
-    boardWrapper.scrollLeft=pan.left+pan.x-e.clientX;
-    boardWrapper.scrollTop=pan.top+pan.y-e.clientY;
-  });
-  const finishPan=e=>{if(!pan||pan.id!==e.pointerId)return;pan=null;boardWrapper.classList.remove('is-dragging');};
-  boardWrapper.addEventListener('pointerup',finishPan);
-  boardWrapper.addEventListener('pointercancel',finishPan);
-  boardWrapper.addEventListener('lostpointercapture',()=>{pan=null;boardWrapper.classList.remove('is-dragging');});
   const prefill=new URLSearchParams(window.location.search).get('room');
   if(prefill)$('room-code').value=prefill.trim().toUpperCase().slice(0,6);
 
@@ -650,6 +651,7 @@
     } else if(!me)showEntry();
   });
   socket.on('disconnect',()=>{
+    resetEconomyEffects(state);
     $('connection').className='connection offline';$('connection').innerHTML='<span class="status-dot"></span>重新連線中';
   });
   socket.on('state',next=>{
@@ -679,6 +681,7 @@
     }
     state=next;
     render();
+    enqueueEconomyEffects(previous,next);
     playStateSounds(previous,next);
     if(next.lastAchievement?.id && next.lastAchievement.id!==seenAchievementId){
       seenAchievementId=next.lastAchievement.id;
@@ -697,7 +700,7 @@
     seenLogId=next.log?.[0]?.id??null;
   });
   socket.on('roomClosed',()=>{clearSession();showToast('房主已解散房間。',true);});
-  socket.on('superseded',()=>{state=null;me=null;showEntry();showToast('此角色已在另一個分頁連線，這裡停止操作。',true);});
+  socket.on('superseded',()=>{resetEconomyEffects();state=null;me=null;showEntry();showToast('此角色已在另一個分頁連線，這裡停止操作。',true);});
 
   function myPlayer(){return state?.players.find(p=>p.id===me);}
   function activePlayer(){return state?.players.find(p=>p.id===state.currentPlayerId);}
@@ -715,7 +718,7 @@
     $('lobby-screen').hidden=state.status!=='lobby';
     $('playing-screen').hidden=state.status!=='playing';
     $('end-screen').hidden=state.status!=='finished';
-    if(state.status==='lobby'){mapZoomInitialized=false;mapZoomManual=false;renderLobby();}
+    if(state.status==='lobby'){mapZoomInitialized=false;renderLobby();}
     if(state.status==='playing')renderPlaying();
     if(state.status==='finished')renderEnd();
   }
@@ -801,17 +804,12 @@
     }
   }
   function focusMapTile(id,behavior='auto'){
-    const board=$('board'),wrapper=$('board-wrapper');
-    const tile=board.querySelector(`[data-tile-id="${id}"]`);
-    if(!tile||!wrapper)return;
-    const scale=board.getBoundingClientRect().width/layout.WIDTH;
-    const x=Number.parseFloat(tile.style.left)*scale;
-    const y=Number.parseFloat(tile.style.top)*scale;
-    wrapper.scrollTo({
-      left:Math.max(0,x-wrapper.clientWidth/2),
-      top:Math.max(0,y-wrapper.clientHeight/2),
-      behavior:reducedMotion?'auto':behavior
-    });
+    const tile=state?.board?.[id],board=$('board');
+    if(!tile||!board)return;
+    board.querySelectorAll('.tile-inspected').forEach(el=>el.classList.remove('tile-inspected'));
+    board.querySelector(`[data-tile-id="${id}"]`)?.classList.add('tile-inspected');
+    const owner=state.players.find(p=>p.id===state.properties[id]);
+    $('map-tile-detail').textContent=`${tile.icon} ${tile.name}｜${tile.price?'購地 '+money(tile.price)+' · 租金 '+money(tile.rent)+(owner?' · 屋主 '+owner.name:''):tile.tip||'冒險事件'}`;
   }
   // 伺服器先決定唯一的點數與終點；前端只重播同一個結果，不自行擲骰。
   async function playRollAnimation(roll,nonce){
@@ -892,16 +890,13 @@
     if(!valid())return;
     // 抵達後重新畫棋盤：動物會恢復成 v1.5 的小棋子圖示。
     activeRollAnimation=null;
+    flushEconomyEffects();
     renderBoard();renderTurnActions();renderQuestion();renderDuel();syncQuestionPanelPosition();
     if(queuedCardReveal)setTimeout(()=>flushQueuedCardReveal(nonce),reducedMotion?70:230);
     focusMapTile(roll.position);
     playLandingTileEffect(roll.position);
     if((state.log||[]).some(l=>l.at>=roll.at&&/支付.*過路費/.test(l.text))){
       setTimeout(()=>{if(animationNonce===nonce)playSound('rent');},250);
-    }
-    if(isMyTurn() || state.duel?.ownerId===me){
-      const panel=state.duel?$('duel-panel'):state.pending?$('question-panel'):null;
-      if(panel&&!panel.hidden)setTimeout(()=>{if(animationNonce===nonce)panel.scrollIntoView({behavior:reducedMotion?'instant':'smooth',block:'center'});},450);
     }
     const tile=state.board[roll.position];
     const card=state.pending?.card;
@@ -945,7 +940,7 @@
     const current=activePlayer();
     $('current-player').innerHTML=current
       ?`<div class="current-identity" style="${colorStyle(current)}"><div class="active-animal">${animalHtml(current.animal)}</div><div><div class="active-name">${esc(current.name)}${isMyTurn()?' ✨':''}</div><div class="active-sub"><span class="person-color-dot"></span>${colorFor(current).name}棋子 · 現金 ${money(current.cash)} · ${current.properties.length} 處房產</div></div></div>`:'';
-    if(!mapZoomInitialized)fitMapToDevice();
+    fitMapToDevice();
     if(!activeRollAnimation?.started)renderBoard();
     renderTurnActions();renderQuestion();renderDuel();renderResult();renderMyAssets();renderAchievements();renderScoreboard();renderLog();
     syncQuestionPanelPosition();
@@ -1189,7 +1184,7 @@
     el.querySelectorAll('[data-asset-tile]').forEach(btn=>btn.addEventListener('click',()=>{
       if(activeRollAnimation){showToast('棋子正在移動，請稍後再查看房產。');return;}
       focusMapTile(Number(btn.dataset.assetTile),'smooth');
-      boardWrapper.scrollIntoView({behavior:reducedMotion?'auto':'smooth',block:'center'});
+
     }));
   }
   function renderScoreboard(){

@@ -71,6 +71,10 @@ test('Socket.IO 實際師生連線：權限、觀戰保密、獎勵、離線換�
   assert.equal(observer.state.players.find(p=>p.id===b.id).cash,900);
   assert.equal(student.state.lastPoll.myCorrect,true);
   assert.equal(observer.state.lastPoll.myCorrect,false);
+  assert.deepEqual(teacher.state.economyEvents,student.state.economyEvents);
+  assert.deepEqual(student.state.economyEvents,observer.state.economyEvents);
+  assert.ok(observer.state.economyEvents.some(e=>e.playerId===a.id&&e.delta===10&&e.kind==='gain'));
+  assert.ok(observer.state.economyEvents.some(e=>e.playerId===hostId&&e.delta===50));
   assert.equal((await teacher.send('next')).ok,true);
   await until(()=>observer.state.currentPlayerId===a.id,'輪到甲');
   student.socket.disconnect();
@@ -93,5 +97,5 @@ test('Socket.IO 實際師生連線：權限、觀戰保密、獎勵、離線換�
   assert.equal((await observer.send('saveReflection',{text:'測試回饋'})).ok,true);
   await until(()=>teacher.state?.status==='finished','教師端結算');
   assert.equal((await fetch(url+'/health').then(r=>r.json())).questions,400);
-  assert.equal((await fetch(url+'/api/client-version').then(r=>r.json())).version,'3.0.2');
+  assert.equal((await fetch(url+'/api/client-version').then(r=>r.json())).version,'3.0.3');
 });
