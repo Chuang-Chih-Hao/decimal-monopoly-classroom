@@ -97,5 +97,5 @@ test('Socket.IO 實際師生連線：權限、觀戰保密、獎勵、離線換�
   assert.equal((await observer.send('saveReflection',{text:'測試回饋'})).ok,true);
   await until(()=>teacher.state?.status==='finished','教師端結算');
   assert.equal((await fetch(url+'/health').then(r=>r.json())).questions,400);
-  assert.equal((await fetch(url+'/api/client-version').then(r=>r.json())).version,'3.0.3');
+  assert.equal((await fetch(url+'/api/client-version').then(r=>r.json())).version,'3.1.0');
 });

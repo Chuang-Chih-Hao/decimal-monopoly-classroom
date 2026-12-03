@@ -1378,3 +1378,41 @@ test('v3.0.3 觀戰金流、起點及落點同次變動不可互相抵銷或漏�
   assert.equal(game.publicState(room,student.id).economyEvents.length,events.length);
   game.reset(room,host.id);assert.equal(room.economyEvents.length,0);
 });
+
+test('v3.1.0 兩站共同修橋、選路後估時、進度保留、捷徑每人一次',()=>{
+  const {game,room,host,student}=setup();
+  host.position=6;game.land(room,host,BOARD[6]);
+  assert.equal(room.pending.type,'bridge');assert.equal(room.bridge.goal,3);
+  assert.throws(()=>game.spectatorGuess(room,student.id,0),GameError);
+  const choice=room.pending.question.correctIndex;game.answer(room,host.id,choice);
+  assert.ok(room.pending.estimate);assert.equal(room.bridge.progress,0);
+  const guest=game.publicState(room,student.id);assert.equal(guest.pending.bridge.estimateReady,true);
+  assert.equal(guest.pending.question.correctIndex,undefined);assert.equal(guest.pending.question.options.length,4);
+  game.spectatorGuess(room,student.id,room.pending.estimate.correctIndex);
+  assert.equal(room.bridge.progress,2);assert.equal(student.cash,910);assert.equal(room.phase,'between');
+  game.nextTurn(room,host.id);student.position=25;game.land(room,student,BOARD[25]);
+  game.answer(room,student.id,room.pending.question.correctIndex);
+  game.spectatorGuess(room,host.id,(room.pending.estimate.correctIndex+1)%4);
+  assert.equal(room.bridge.progress,3);assert.equal(room.bridge.last.unlocked,true);
+  game.nextTurn(room,student.id);const cash=host.cash;
+  game.useBridge(room,host.id);assert.equal(host.position,25);assert.equal(host.cash,cash);
+  assert.equal(room.phase,'between');assert.equal(room.pending,null);assert.equal(room.bridge.used.length,1);
+  game.nextTurn(room,host.id);game.useBridge(room,student.id);assert.equal(student.position,6);
+  game.nextTurn(room,student.id);assert.throws(()=>game.useBridge(room,host.id),GameError);
+  game.finishByHost(room,host.id);game.reset(room,host.id);assert.equal(room.bridge.progress,0);assert.equal(room.bridge.used.length,0);
+});
+test('v3.1.0 略過、逾時、觀戰答錯不虛增橋面，機器人不貢獻',()=>{
+  const {game,room,host,student}=setup();
+  game.ask(room,'bridge');game.answer(room,host.id,room.pending.question.correctIndex);
+  game.nextTurn(room,host.id,true);assert.equal(room.bridge.progress,0);
+  game.ask(room,'bridge');room.pending.expiresAt=Date.now()-1;game.tick(()=>{});
+  assert.equal(room.bridge.progress,0);
+  const g=new GameManager(),{room:r,player:h}=g.newRoom('教師','capybara'),bot=g.addBot(r,h.id);
+  g.start(r,h.id);g.nextTurn(r,h.id,true);g.ask(r,'bridge');
+  g.answer(r,bot.id,r.pending.question.correctIndex);g.spectatorGuess(r,h.id,(r.pending.estimate.correctIndex+1)%4);
+  assert.equal(r.bridge.progress,0);
+});
+test('v3.1.0 24組路線計算及估時選項正確、無平手、無重複選項',()=>{
+  const {CASES,estimate}=require('../bridge');assert.equal(CASES.length,24);
+  for(const q of CASES){assert.notEqual(q.routes[0].minutes,q.routes[1].minutes);for(const [i,r] of q.routes.entries()){assert.equal(r.minutes,r.distance/r.speed*60+r.wait);const e=estimate(q,i);assert.equal(new Set(e.options).size,4);assert.equal(e.options[e.correctIndex],r.minutes+' 分鐘');}}
+});

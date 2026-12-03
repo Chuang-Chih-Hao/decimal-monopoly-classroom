@@ -85,6 +85,22 @@ async function run(){
       const content=await overlay.textContent();assert.ok(content.includes('驗收教師')&&content.includes('驗收學生')&&content.includes('+$35')&&content.includes('−$35'),content);
     }
     console.log('PASS synchronized rent transfer (both sides)');
+    // 將測試房間切至轉乘站，真實瀏覽器提交選路、估時及接駁。
+    room.duel=null;room.pending=null;room.poll=null;room.phase='rolling';room.currentPlayerId=room.players[0].id;room.turnIndex=0;room.players[0].position=5;
+    for(const peer of io.sockets.sockets.values())peer.emit('state',games.publicState(room,peer.data.playerId));
+    try{Math.random=()=>0;await teacher.locator('#roll-btn').click();await teacher.locator('[data-choice]').first().waitFor();}finally{Math.random=originalRandom;}
+    assert.equal(room.pending.type,'bridge');
+    await teacher.locator('[data-choice="'+room.pending.question.correctIndex+'"]').click();
+    await student.locator('[data-spectator-choice]').first().waitFor();
+    await student.locator('[data-spectator-choice="'+room.pending.estimate.correctIndex+'"]').click();
+    await teacher.waitForFunction(()=>document.querySelector('#bridge-panel').textContent.includes('2 / 3'));
+    await student.waitForFunction(()=>document.querySelector('#bridge-panel').textContent.includes('2 / 3'));
+    room.bridge.progress=room.bridge.goal;room.phase='rolling';room.players[0].position=6;
+    for(const peer of io.sockets.sockets.values())peer.emit('state',games.publicState(room,peer.data.playerId));
+    await teacher.locator('#bridge-use-btn').click();
+    await teacher.waitForFunction(()=>document.querySelector('#bridge-panel').textContent.includes('你已使用'));
+    assert.equal(room.players[0].position,25);assert.equal(room.bridge.used.length,1);
+    console.log('PASS browser cooperative bridge selection, estimate, shared progress and transfer');
     assert.deepEqual(errors,[]);
     console.log('PASS no browser JavaScript errors');
   }finally{

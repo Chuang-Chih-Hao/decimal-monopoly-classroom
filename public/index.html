@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#f6efe5" />
   <meta name="description" content="六年級速率大富翁：5 位學生與房主同時連線，練習速率、距離、時間、單位換算與生活應用。" />
   <title>速率富翁探險島｜六年級速率大富翁</title>
-  <link rel="stylesheet" href="/style.css?v=3.0.3" />
+  <link rel="stylesheet" href="/style.css?v=3.1.0" />
   <script src="/socket.io/socket.io.js" defer></script>
-  <script src="/board-layout.js?v=3.0.3" defer></script>
-  <script src="/player-colors.js?v=3.0.3" defer></script>
-  <script src="/sound.js?v=3.0.3" defer></script>
-  <script src="/scratchpad.js?v=3.0.3" defer></script>
-  <script src="/app.js?v=3.0.3" defer></script>
+  <script src="/board-layout.js?v=3.1.0" defer></script>
+  <script src="/player-colors.js?v=3.1.0" defer></script>
+  <script src="/sound.js?v=3.1.0" defer></script>
+  <script src="/scratchpad.js?v=3.1.0" defer></script>
+  <script src="/app.js?v=3.1.0" defer></script>
 </head>
 <body>
 <div class="app">
@@ -90,6 +90,7 @@
             <div id="map-card-reveal" class="map-card-reveal" role="status" aria-live="polite" aria-atomic="true" hidden></div>
           </div>
           <div id="map-tile-detail" class="map-tile-detail" role="status">點選棋盤格子查看事件與房產資訊。</div>
+          <section id="bridge-panel" class="bridge-panel" aria-label="全班修橋共同進度"></section>
           <div class="board-legend"><span><b class="legend-square prop"></b>可購買店面</span><span><b class="legend-square event"></b>答題事件</span><span>🏁 經過起點 +$200</span><span>⚔️ 別人的房產：繳租後雙人加賽</span><span>🚔 監獄：服刑一回合／保釋 $80</span><span>🤝 均付：支付 $120 給其他玩家</span></div>
           <section class="panel history-panel"><h3>📣 冒險紀錄 <small>最新事件置頂</small></h3><div id="history" class="history" aria-live="polite"></div></section>
         </section>

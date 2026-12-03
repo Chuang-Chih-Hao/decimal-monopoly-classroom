@@ -120,6 +120,9 @@ io.on('connection',(socket)=>{
     room.archiveId=randomUUID();room.startedAt=Date.now();room.finishedAt=null;
     broadcast(room);
   }));
+  socket.on('useBridge',action(()=>{
+    const {room,playerId}=identity();games.useBridge(room,playerId);broadcast(room);
+  }));
   socket.on('roll',action(()=>{
     const {room,playerId}=identity();const die=games.roll(room,playerId);broadcast(room);return {die};
   }));

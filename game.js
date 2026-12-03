@@ -3,6 +3,8 @@ const { randomBytes, randomUUID } = require('node:crypto');
 const { BOARD, ANIMALS } = require('./board');
 const { BANK } = require('./questions');
 const {summarizePlayer,summarizeClass}=require('./feedback');
+const {STATIONS,CASES,estimate,newBridge}=require('./bridge');
+const BRIDGE_ESTIMATE_SECONDS=60;
 
 const MAX_PEOPLE = 6; // 一位房主 + 最多五位真人／機器人
 const QUESTION_SECONDS = 120; // 六年級學生預設有兩分鐘計算時間
@@ -143,7 +145,7 @@ class GameManager {
       duel:null,lastDuel:null,poll:null,lastPoll:null,lastAchievement:null,
       board: BOARD, properties:{}, pending:null, phase:'lobby',botAction:null,betweenExpiresAt:null,jailChoiceExpiresAt:null,lastCard:null,
       finishReason:null,bankruptPlayerId:null,lastQuestionIds:{},
-      lastRoll:null, lastResult:null, log:[], economyEvents:[], questionQueues:{},
+      lastRoll:null, lastResult:null, log:[], economyEvents:[], bridge:newBridge(), questionQueues:{},
       updatedAt:Date.now(), createdAt:Date.now(), rankings:[]
     };
     this.rooms.set(code, room);
@@ -223,10 +225,10 @@ class GameManager {
         const p=room.pending;
         return {key:`answer:${room.poll.id}`,delayMs:4300,act:()=>this.answer(room,actor.id,this.botAnswerIndex(p.question))};
       }
-      const spectator=room.players.find(p=>p.isBot&&p.id!==room.currentPlayerId
-        &&!Object.hasOwn(room.poll.choices,p.id));
+      const spectator=(room.pending.type!=='bridge'||room.pending.estimate)?room.players.find(p=>p.isBot&&p.id!==room.currentPlayerId
+        &&!Object.hasOwn(room.poll.choices,p.id)):null;
       if(spectator)return {key:`spectate:${room.poll.id}:${spectator.id}`,delayMs:4200,
-        act:()=>this.spectatorGuess(room,spectator.id,this.botAnswerIndex(room.pending.question))};
+        act:()=>this.spectatorGuess(room,spectator.id,this.botAnswerIndex(room.pending.estimate||room.pending.question))};
     }
     if(!actor?.isBot)return null;
     const tag=`${room.round}:${room.turnIndex}:${actor.id}`;
@@ -327,7 +329,7 @@ class GameManager {
     room.durationMinutes=durationMinutes;room.endsAt=Date.now()+durationMinutes*60*1000;
     room.bonusStage=0;room.duel=null;room.lastDuel=null;room.poll=null;room.lastPoll=null;room.lastAchievement=null;
     room.turnIndex=0; room.currentPlayerId=room.players[0].id;
-    room.properties={}; room.pending=null; room.lastRoll=null; room.lastResult=null;room.economyEvents=[];
+    room.properties={}; room.pending=null; room.lastRoll=null; room.lastResult=null;room.economyEvents=[];room.bridge=newBridge(room.players);
     room.questionQueues={};room.lastQuestionIds={};room.rankings=[];room.botAction=null;room.betweenExpiresAt=null;
     room.jailChoiceExpiresAt=null;room.lastCard=null;room.finishReason=null;room.bankruptPlayerId=null;
     room.players.forEach(p=>{p.cash=money;p.properties=[];p.position=0;p.correct=0;p.attempted=0;p.answerHistory=[];p.reflection=null;p.missedTurns=0;p.jailed=false;p.bailPurchaseBan=false;p.bankrupt=false;p.rentShield=0;p.achievements=[];p.titleId=null;p.spectatorCorrect=0;p.spectatorAttempted=0;});
@@ -377,7 +379,9 @@ class GameManager {
       throw new GameError('現在沒有開放的觀戰猜題。');
     const player=room.players.find(p=>p.id===playerId);
     if(!player||player.id===room.currentPlayerId)throw new GameError('當回合玩家請使用正式答題區。');
-    if(!Number.isInteger(choice)||choice<0||choice>=room.pending.question.options.length)throw new GameError('請選擇有效選項。');
+    const question=room.pending.type==='bridge'?room.pending.estimate:room.pending.question;
+    if(!question)throw new GameError('請等待當回合玩家選路後再估時。');
+    if(!Number.isInteger(choice)||choice<0||choice>=question.options.length)throw new GameError('請選擇有效選項。');
     if(Date.now()>room.pending.expiresAt)throw new GameError('這一題已經結束猜題。');
     if(Object.hasOwn(room.poll.choices,playerId))throw new GameError('本題已猜過，不能更改。');
     room.poll.choices[playerId]=choice;
@@ -420,7 +424,7 @@ class GameManager {
   }
 
   takeQuestion(room, kind) {
-    const pool=BANK[kind];
+    const pool=kind==='bridge'?CASES:BANK[kind];
     if (!pool || !pool.length) throw new Error(`Missing question type: ${kind}`);
     const queue = room.questionQueues[kind] ??= [];
     if(queue.length===0){
@@ -433,6 +437,7 @@ class GameManager {
     const id=queue.shift();
     (room.lastQuestionIds??={})[kind]=id;
     const chosen=pool.find(q=>q.id===id);
+    if(kind==='bridge')return {...chosen};
     const answers=shuffle([chosen.answer,...chosen.distractors]);
     return { id, kind, text:chosen.question, options:answers,
       correctIndex:answers.indexOf(chosen.answer), explanation:chosen.explanation,
@@ -451,6 +456,16 @@ class GameManager {
     room.lastPoll=null;
     room.phase='answering';
     message(room, `📖 ${room.players.find(p=>p.id===room.currentPlayerId)?.name} 遇到「${opts.label || BOARD[room.players.find(p=>p.id===room.currentPlayerId).position].name}」：請回答速率應用題！`);
+  }
+
+  useBridge(room,playerId){
+    const player=requireTurn(room,playerId),b=room.bridge;
+    if(room.phase!=='rolling'||!b||b.progress<b.goal||!STATIONS.includes(player.position)||b.used.includes(player.id))throw new GameError('尚未開通捷徑、未在轉乘站、已使用或不是擲骰階段。');
+    const from=player.position,to=STATIONS.find(id=>id!==from);
+    b.used.push(player.id);player.position=to;room.offlineRoll=null;room.lastResult=null;room.lastPoll=null;
+    b.last={id:randomUUID(),kind:'transfer',playerId:player.id,playerName:player.name,from,to,at:Date.now()};
+    message(room,'🌉 '+player.name+' 免費接駁：'+BOARD[from].name+' → '+BOARD[to].name+'；本局一次，結束本回合。');
+    this.beginBetween(room);
   }
 
   roll(room,playerId,forced=false) {
@@ -476,6 +491,7 @@ class GameManager {
   land(room,player,tile) {
     if(this.checkBankruptcy(room))return;
     const type=tile.type;
+    if(STATIONS.includes(tile.id)){this.ask(room,'bridge',{}, {label:'全班修橋・轉乘挑戰'});return;}
     if(type==='jail'){
       player.jailed=true;
       message(room,`🚔 ${player.name} 進入冒險監獄！下次輪到時可服刑一回合，或支付 ${JAIL_BAIL} 保釋，但當回合不能買房。`);
@@ -540,6 +556,14 @@ class GameManager {
     if(!Number.isInteger(choice) || choice < 0 || choice >= pending.question.options.length) throw new GameError('請選擇有效的答案。');
     const timedOut=Date.now()>pending.expiresAt;
     const correct=choice===pending.question.correctIndex && !timedOut;
+    if(!timedOut&&pending.type==='bridge'){
+      pending.estimate=estimate(pending.question,choice);
+      pending.selectedRoute=choice;
+      if(this.waitingSpectators(room)){
+        pending.submitted={correct,selectedIndex:choice};pending.expiresAt=Date.now()+BRIDGE_ESTIMATE_SECONDS*1000;
+        message(room,'🚧 '+player.name+' 選擇'+pending.question.options[choice]+'，全班開始估算抵達時間！');return;
+      }
+    }
     if(!timedOut&&this.waitingSpectators(room)){
       pending.submitted={correct,selectedIndex:choice};
       pending.expiresAt=Math.min(pending.expiresAt,Date.now()+SPECTATOR_GRACE_SECONDS*1000);
@@ -555,20 +579,22 @@ class GameManager {
     if(reason!=='skipped') {
       player.attempted++;
       if(correct)player.correct++;
-      player.answerHistory.push({questionId:q.id,skill:BANK[q.kind]?.find(item=>item.id===q.id)?.skill||'multi',
+      player.answerHistory.push({questionId:q.id,skill:q.skill||BANK[q.kind]?.find(item=>item.id===q.id)?.skill||'multi',
         result:correct?'correct':reason==='timeout'?'timeout':'wrong',at:Date.now()});
     }
+    let bridgeContributors=0;
     if(room.poll){
       if(reason!=='skipped'){
         const entries=Object.entries(room.poll.choices);
-        const correctCount=entries.filter(([,index])=>index===q.correctIndex).length;
+        const spectatorAnswer=pending.estimate?.correctIndex??q.correctIndex;
+        const correctCount=entries.filter(([,index])=>index===spectatorAnswer).length;
         room.lastPoll={id:room.poll.id,questionId:room.poll.questionId,total:entries.length,correctCount,
-          byViewer:Object.fromEntries(entries.map(([id,index])=>[id,index===q.correctIndex]))};
+          byViewer:Object.fromEntries(entries.map(([id,index])=>[id,index===spectatorAnswer]))};
         for(const [id,index] of entries){
           const spectator=room.players.find(p=>p.id===id);
           if(!spectator)continue;
           spectator.spectatorAttempted++;
-          if(index===q.correctIndex){spectator.spectatorCorrect++;if(!spectator.isBot){changeCash(room,spectator,SPECTATOR_REWARD,'觀戰答對');message(room,'💡 '+spectator.name+' 觀戰答對，獲得 $'+SPECTATOR_REWARD+'。');}}
+          if(index===spectatorAnswer){spectator.spectatorCorrect++;if(!spectator.isBot){if(pending.type==='bridge')bridgeContributors++;changeCash(room,spectator,SPECTATOR_REWARD,'觀戰答對');message(room,'💡 '+spectator.name+' 觀戰答對，獲得 $'+SPECTATOR_REWARD+'。');}}
           this.checkAchievements(room,spectator);
         }
       }else room.lastPoll=null;
@@ -587,6 +613,17 @@ class GameManager {
       ? `⏭️ 房主略過 ${player.name} 的題目（不列入學習統計）。正解是「${q.correctText}」。${q.explanation}`
       : `${correct?'✅':'❌'} ${player.name} ${correct?'答對了！':reason==='timeout'?'作答逾時。':'未答對。'}正解是「${q.correctText}」。${q.explanation}`);
     if(reason==='skipped'){this.beginBetween(room);return;}
+    if(pending.type==='bridge'){
+      const b=room.bridge, before=b.progress;
+      const credits=bridgeContributors+Number(correct&&!player.isBot);
+      b.progress=Math.min(b.goal,b.progress+credits);
+      const chosen=pending.selectedRoute===undefined?null:q.routes[pending.selectedRoute];
+      b.last={id:randomUUID(),kind:'build',playerId:player.id,playerName:player.name,route:chosen?.name||null,icon:chosen?.icon||'🚧',minutes:chosen?.minutes??null,estimateExplanation:pending.estimate?.explanation||null,added:b.progress-before,unlocked:before<b.goal&&b.progress===b.goal,questionId:q.id,at:Date.now()};
+      room.lastResult.bridge=b.last;
+      if(correct)changeCash(room,player,65+room.bonusStage*15,'轉乘挑戰');
+      message(room,'🚧 全班修橋：'+(b.progress-before)+' 段新橋面，進度 '+b.progress+'/'+b.goal+(b.last.unlocked?'！捷徑正式開通！':'，進度保留。'));
+      this.beginBetween(room);return;
+    }
     if(pending.type==='boss'&&!pending.context.card) {
       const nextCount=pending.correctCount+Number(correct);
       if(pending.stage<2) {
@@ -924,7 +961,7 @@ class GameManager {
     if(room.status!=='finished') throw new GameError('請先結束這一局。');
     room.status='lobby';room.phase='lobby';room.currentPlayerId=null;room.offlineRoll=null;
     room.round=1;room.rankings=[];room.pending=null;room.properties={};room.botAction=null;room.betweenExpiresAt=null;room.jailChoiceExpiresAt=null;room.lastCard=null;room.finishReason=null;room.bankruptPlayerId=null;room.lastQuestionIds={};
-    room.lastRoll=null;room.lastResult=null;room.economyEvents=[];room.duel=null;room.lastDuel=null;room.endsAt=null;room.bonusStage=0;room.questionQueues={};room.poll=null;room.lastPoll=null;room.lastAchievement=null;
+    room.lastRoll=null;room.lastResult=null;room.economyEvents=[];room.bridge=newBridge(room.players);room.duel=null;room.lastDuel=null;room.endsAt=null;room.bonusStage=0;room.questionQueues={};room.poll=null;room.lastPoll=null;room.lastAchievement=null;
     room.players.forEach(p=>{p.cash=0;p.properties=[];p.position=0;p.missedTurns=0;p.correct=0;p.attempted=0;p.answerHistory=[];p.reflection=null;p.achievements=[];p.titleId=null;p.jailed=false;p.bailPurchaseBan=false;p.bankrupt=false;p.rentShield=0;p.spectatorCorrect=0;p.spectatorAttempted=0;});
     message(room,'🔁 房主已開啟下一局，所有玩家保留座位。');
   }
@@ -952,6 +989,7 @@ class GameManager {
         myChoice:viewerId&&Object.hasOwn(room.poll.choices,viewerId)?room.poll.choices[viewerId]:null}:null,
       lastPoll:room.lastPoll?{id:room.lastPoll.id,questionId:room.lastPoll.questionId,total:room.lastPoll.total,
         correctCount:room.lastPoll.correctCount,myCorrect:viewerId&&Object.hasOwn(room.lastPoll.byViewer,viewerId)?room.lastPoll.byViewer[viewerId]:null}:null,
+      bridge:{progress:room.bridge.progress,goal:room.bridge.goal,unlocked:room.bridge.progress>=room.bridge.goal,stations:STATIONS,used:[...room.bridge.used],last:room.bridge.last},
       board:BOARD,properties:room.properties,economyEvents:(room.economyEvents||[]).map(event=>({...event})),lastRoll:room.lastRoll,lastResult:room.lastResult,lastDuel:room.lastDuel,lastCard:room.lastCard,
       duel:room.duel&&{id:room.duel.id,mode:room.duel.mode,round:room.duel.round,maxRounds:room.duel.maxRounds,
         renterId:room.duel.renterId,ownerId:room.duel.ownerId,tileId:room.duel.tileId,
@@ -967,8 +1005,8 @@ class GameManager {
         : {type:room.pending.type,stage:room.pending.stage,total:room.pending.total,actorSubmitted:!!room.pending.submitted,
            card:room.pending.context?.card
              ? {title:room.pending.context.card.title,detail:room.pending.context.card.detail} : null,
-           question:{id:room.pending.question.id,text:room.pending.question.text,
-             options:room.pending.question.options,diagram:room.pending.question.diagram},expiresAt:room.pending.expiresAt}),
+           bridge:room.pending.type==='bridge'?{selectedRoute:room.pending.selectedRoute===undefined?null:room.pending.question.options[room.pending.selectedRoute],estimateReady:!!room.pending.estimate}:null,
+           question:(()=>{const q=room.pending.type==='bridge'&&viewerId!==room.currentPlayerId&&room.pending.estimate?room.pending.estimate:room.pending.question;return {id:q.id,text:q.text,options:q.options,diagram:q.diagram};})(),expiresAt:room.pending.expiresAt}),
       log:room.log,rankings:room.rankings,
       classFeedback:finished?summarizeClass(room.players.filter(p=>!p.isBot)):null,
       personalFeedback:viewer?summarizePlayer(viewer.answerHistory):null,

@@ -1,7 +1,7 @@
 /* 速率富翁前端：所有資產、擲骰、判分都以伺服器狀態為準。 */
 (() => {
   'use strict';
-  const CLIENT_VERSION='3.0.3';
+  const CLIENT_VERSION='3.1.0';
   const socket=io({transports:['websocket','polling'],reconnection:true});
   const sound=window.DecimalMonopolyAudio;
   const playSound=(kind,detail)=>sound?.play(kind,detail);
@@ -55,7 +55,7 @@
   if(!layout||!playerColors)throw new Error('棋盤版型與動物配色未載入');
   const colorFor=p=>playerColors.forAnimal(p?.animal);
   const colorStyle=p=>`--player-color:${colorFor(p).hex};--player-light:${colorFor(p).light}`;
-  const typeNames={purchase:'交通購地考驗',calc:'速率挑戰',discount:'單位換算站',compare:'快慢比較',scam:'公式陷阱',chest:'速率寶箱密碼',chance:'速率機會卡',fate:'旅途命運卡',boss:'行程終極 Boss',rescue:'交通救援'};
+  const typeNames={purchase:'交通購地考驗',calc:'速率挑戰',discount:'單位換算站',compare:'快慢比較',bridge:'全班修橋・轉乘挑戰',scam:'公式陷阱',chest:'速率寶箱密碼',chance:'速率機會卡',fate:'旅途命運卡',boss:'行程終極 Boss',rescue:'交通救援'};
   let selectedAnimal='capybara';
   let mapZoom=1;
   let mapZoomInitialized=false;
@@ -700,6 +700,7 @@
         },120+index*220));
       }
     }
+    showBridgeEvent(previous,next);
     seenLogId=next.log?.[0]?.id??null;
   });
   socket.on('roomClosed',()=>{clearSession();showToast('房主已解散房間。',true);});
@@ -775,6 +776,7 @@
       const flavor=tileFlavorSpec(tile);
       el.className=`tile ${tile.type}${['discount','compare','calc','scam','boss'].includes(tile.type)?' geometry-learning-tile':''}${tile.group?' group-'+tile.group:''} tile-theme-${flavor.theme||'event'}${pawns.length?' active-tile':''}${owner?' owned':''}${currentPos===tile.id?' current-turn-tile':''}${[0,10,16,26].includes(tile.id)?' board-corner':''}`;
       el.dataset.tileId=String(tile.id);
+      if(state.bridge?.stations.includes(tile.id))el.classList.add('bridge-station',...(state.bridge.unlocked?['bridge-open']:[]));
       el.dataset.tileTheme=flavor.theme||'event';
       el.style.left=`${(col+.5)*layout.CELL}px`;
       el.style.top=`${(row+.5)*layout.CELL}px`;
@@ -793,6 +795,7 @@
     const description=last?`${esc(who?.name||'玩家')} 擲出 ${last.die} 點！`  :'32 格經典方格棋盤';
     center.innerHTML=`<div class="center-content"><div class="center-logo">🌴 💰 🎲</div><div class="center-title">速率富翁<br/>探險島</div><div class="center-desc">${description}<br/>買店面・算速率・雙人對戰</div><div class="center-turn" style="${colorStyle(current)}">${animalHtml(current?.animal||'🐾')} 現在輪到 ${esc(current?.name||'冒險家')}</div>${last?`<span class="dice-face" aria-label="${last.die} 點">${diceIcons[last.die]}</span>`:''}</div>`;
     board.appendChild(center);
+    if(state.bridge){const line=document.createElement('div');line.className='bridge-map-link'+(state.bridge.unlocked?' bridge-open':'');line.setAttribute('aria-hidden','true');line.innerHTML='<span>🌉</span>';board.append(line);}
     const focusKey=state.currentPlayerId;
     if(mapFocusKey!==focusKey){
       mapFocusKey=focusKey;
@@ -936,7 +939,25 @@
       sidebar.insertBefore(question,result);
     }
   }
+  function renderBridge(){
+    const b=state.bridge,el=$('bridge-panel');if(!b||!el)return;
+    const last=b.last,used=b.used.includes(me);
+    el.innerHTML=`<div class="bridge-head"><strong>🌉 全班修橋</strong><span>${b.unlocked?'✅ 捷徑已開通':b.progress+' / '+b.goal+' 段'}</span></div><div class="bridge-track" aria-label="施工進度">${Array.from({length:b.goal},(_,i)=>`<i class="${i<b.progress?'built':''}"></i>`).join('')}</div><div class="bridge-route"><span>🚲 北岸 06</span><span class="bridge-link">${b.unlocked?'━━━━':'┄┄┄┄'}</span><span>25 南岸 🚌</span></div><small>${b.unlocked?(used?'你已使用本局免費接駁。':'輪到你且停在任一轉乘站，可免費接駁一次，取代擲骰。'):'抵達轉乘站：當回合選最快路線，其他人估算所選路線時間；答對一起蓋橋。'}</small>${last?.kind==='build'?`<div class="bridge-last">${esc(last.playerName)}｜${last.route?esc(last.route)+' '+last.minutes+' 分鐘｜':''}新增 ${last.added} 段${last.unlocked?' · 全班開通！':''}</div>`:''}`;
+  }
+  function showBridgeEvent(previous,next){
+    const event=next.bridge?.last;if(!previous||previous.status!=='playing'||!event||event.id===previous.bridge?.last?.id)return;
+    if(event.kind==='transfer'){
+      showSpotlight('🌉',event.playerName+' 搭乘免費接駁！','北岸與南岸直達，這回合已完成。','success');
+      const board=$('board'),from=board.querySelector(`[data-tile-id="${event.from}"]`),to=board.querySelector(`[data-tile-id="${event.to}"]`);
+      if(from&&to&&!reducedMotion){const shuttle=document.createElement('div');shuttle.className='bridge-shuttle';shuttle.textContent='🚌';shuttle.style.left=from.style.left;shuttle.style.top=from.style.top;board.append(shuttle);const anim=shuttle.animate([{left:from.style.left,top:from.style.top},{left:to.style.left,top:to.style.top}],{duration:1050,easing:'ease-in-out'});anim.finished.then(()=>shuttle.remove()).catch(()=>shuttle.remove());}
+    }else if(event.kind==='build'){
+      const title=event.unlocked?'🌉 全班完成修橋！':'🚧 合作施工結算';
+      showSpotlight(event.icon,title,(event.route?event.playerName+' 選擇'+event.route+'，'+event.minutes+' 分鐘；':'')+'新增 '+event.added+' 段。','success');
+      const el=$('bridge-panel');el?.classList.remove('bridge-celebrate');if(el){void el.offsetWidth;el.classList.add('bridge-celebrate');}
+    }
+  }
   function renderPlaying(){
+    renderBridge();
     $('round-chip').textContent=state.roundLimit===null?`第 ${state.round} 輪 · ♾️ 無限輪`:`第 ${state.round} / ${state.roundLimit} 輪`;
     updateSessionClock();
     $('turn-status').textContent=isMyTurn()?'換你啦！':'等待中';
@@ -962,6 +983,9 @@
       }
       el.innerHTML=turn?'<button id="roll-btn" class="btn primary roll-btn">🎲 擲骰子！</button><div class="phase-help">點擊後會沿著地圖前進 1～6 格。</div>':`<div class="phase-help">等待 ${esc(activePlayer()?.name)} 擲骰子…</div>`;
       $('roll-btn')?.addEventListener('click',()=>request('roll'));
+      if(turn&&state.bridge?.unlocked&&state.bridge.stations.includes(activePlayer()?.position)&&!state.bridge.used.includes(me)){
+        const btn=document.createElement('button');btn.id='bridge-use-btn';btn.className='btn outline full bridge-use';btn.textContent='🌉 免費接駁（本局一次，取代擲骰）';btn.addEventListener('click',()=>request('useBridge'));el.append(btn);
+      }
     }else if(phase==='card-draw'){
       el.innerHTML='<div class="phase-help">🃏 抵達'+esc(state.pending?.kind==='chance'?'機會':'命運')+'抽牌格！'+(turn?'請在下方親自抽取一張卡牌。':'等待當回合玩家抽牌…')+'</div>';
     }else if(phase==='jail-choice'){
@@ -1098,8 +1122,8 @@
     const opts=p.question.options;
     const poll=state.spectatorPoll;
     const hasGuessed=poll?.myChoice!==null && poll?.myChoice!==undefined;
-    const canGuess=!isMyTurn()&&!activeRollAnimation&&poll&&!hasGuessed;
-    const spectatorNote=isMyTurn()?(p.actorSubmitted?'✅ 你已交卷！答案保密，等待其他在線玩家作答。':'選出正確答案；交卷後不能更改，其他玩家最多再有 20 秒。'):hasGuessed?'✅ 你已送出觀戰猜題，答案保密，等待揭曉。':'👀 一起作答！答對獲得 '+money(state.spectatorReward||10)+'，答錯不扣錢，不計入正式答題分數。';
+    const canGuess=!isMyTurn()&&!activeRollAnimation&&poll&&!hasGuessed&&(!p.bridge||p.bridge.estimateReady);
+    const spectatorNote=p.bridge&&!isMyTurn()&&!p.bridge.estimateReady?'🚧 先等待當回合玩家選路，再由你計算該路線總時間。':p.bridge&&isMyTurn()&&!p.actorSubmitted?'🚲 比較兩條路線總時間，選最快者，答對可增加一段橋面。':p.bridge&&!isMyTurn()&&p.bridge.estimateReady&&!hasGuessed?'🚌 已選 '+esc(p.bridge.selectedRoute)+'，算出總時間；答對蓋橋並獲得 '+money(state.spectatorReward||10)+'。':isMyTurn()?(p.actorSubmitted?'✅ 你已交卷！答案保密，等待其他在線玩家作答。':'選出正確答案；交卷後不能更改，其他玩家最多再有 20 秒。'):hasGuessed?'✅ 你已送出觀戰猜題，答案保密，等待揭曉。':'👀 一起作答！答對獲得 '+money(state.spectatorReward||10)+'，答錯不扣錢，不計入正式答題分數。';
     const eventHeader=p.card?`<div class="event-card-head">🎴 ${esc(p.card.title)}<small>${esc(p.card.choiceLabel||'')}${p.card.detail?'｜'+esc(p.card.detail):''}</small></div>`:'';
     const nextRound=p.total>1?` · 第 ${p.stage} / ${p.total} 題`:'';
     el.innerHTML=`<div class="question-tag">📝 ${esc(typeNames[p.type]||'數學挑戰')}${nextRound}</div>${eventHeader}<h3>${esc(p.question.text)}</h3>${renderSpeedDiagram(p.question.diagram)}<div class="scratchpad-launch"><button type="button" id="scratchpad-open" class="btn outline">✏️ 打開計算紙與計算機</button><small>可寫、可擦、可復原；只供自己使用</small></div><div class="timer-bar"><div id="timer-fill" class="timer-fill"></div></div><div id="timer-label" class="question-hint"></div><div class="options">${opts.map((option,i)=>`<button class="option-btn${hasGuessed&&poll?.myChoice===i?' spectator-selected':''}" data-${turn?'choice':'spectator-choice'}="${i}" ${(turn&&p.actorSubmitted)||(!turn&&!canGuess)?'disabled':''}><span style="opacity:.55">${'ABCD'[i]}.</span> ${esc(option)}</button>`).join('')}</div><div class="question-hint">${spectatorNote}${poll?'｜已有 '+poll.submitted+' / '+poll.total+' 位觀戰者提交':''}</div>`;
@@ -1124,7 +1148,7 @@
     const rem=Math.max(0,Math.ceil((p.expiresAt-Date.now())/1000));
     const timer=$('timer-label'),fill=$('timer-fill');
     if(timer)timer.textContent=p.actorSubmitted?`⏱️ 共同作答剩 ${rem} 秒｜等待 ${state.spectatorPoll?.waitingHumans??0} 位在線真人；全員交卷即揭曉`:`⏱️ 還有 ${rem} 秒（本題 ${state?.questionSeconds||120} 秒）｜可使用紙筆計算；逾時視為未答對`;
-    if(fill){fill.style.width=`${Math.min(100,rem/(p.actorSubmitted?20:(state?.questionSeconds||120))*100)}%`;fill.style.background=rem<20?'#d77470':'#e6a267';}
+    if(fill){fill.style.width=`${Math.min(100,rem/(p.actorSubmitted?(p.bridge?60:20):(state?.questionSeconds||120))*100)}%`;fill.style.background=rem<20?'#d77470':'#e6a267';}
     }
     const offlineTimer=$('offline-roll-timer');
     if(offlineTimer&&state?.phase==='rolling'){
@@ -1167,7 +1191,7 @@
     </div>`:'';
     const poll=state.lastPoll;
     const pollHtml=poll?`<div class="spectator-summary">👀 本題觀戰：${poll.correctCount} / ${poll.total} 人猜對${poll.myCorrect===true?' · ✅ 你也答對了！獲得 '+money(state.spectatorReward||10):poll.myCorrect===false?' · 📘 下次再挑戰！':''}</div>`:'';
-    el.innerHTML=`<div class="result-head">${r.reason==='skipped'?'⏭️ 房主略過（免罰）':r.correct?'✅ 計算正確！':'📘 解題解析'}</div>${questionHtml}<div class="result-answer">正確答案：<strong>${esc(r.correctAnswer)}</strong><br/>${esc(r.explanation)}</div>${pollHtml}`;
+    el.innerHTML=`<div class="result-head">${r.reason==='skipped'?'⏭️ 房主略過（免罰）':r.correct?'✅ 計算正確！':'📘 解題解析'}</div>${questionHtml}<div class="result-answer">正確答案：<strong>${esc(r.correctAnswer)}</strong><br/>${esc(r.explanation)}</div>${pollHtml}${r.bridge?`<div class="bridge-result">🌉 本次施工 +${r.bridge.added} 段${r.bridge.route?'｜'+esc(r.bridge.route)+' '+r.bridge.minutes+' 分鐘':''}${r.bridge.estimateExplanation?'<br/>'+esc(r.bridge.estimateExplanation):''}${r.bridge.unlocked?'<br/>🎉 捷徑已開通！':''}</div>`:''}`;
   }
   function landValue(p){return p.properties.reduce((sum,id)=>sum+(state.board[id]?.price||0),0);}
   function wealth(p){return p.cash+landValue(p);}

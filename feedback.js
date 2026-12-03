@@ -1,6 +1,7 @@
 'use strict';
 const {BANK,SKILLS}=require('./questions');
-const QUESTION_LOOKUP=new Map(Object.values(BANK).flat().map(q=>[q.id,q]));
+const {CASES}=require('./bridge');
+const QUESTION_LOOKUP=new Map([...Object.values(BANK).flat(),...CASES].map(q=>[q.id,q]));
 
 // 每位學生的作答紀錄只在伺服器保留；遊戲結束後只回傳給本人。
 function summarizePlayer(history=[]) {
