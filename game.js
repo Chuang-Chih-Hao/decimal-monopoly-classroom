@@ -16,6 +16,7 @@ const LOBBY_DEFAULTS = Object.freeze({rounds:'unlimited',money:900,questionSecon
 const MAX_REFLECTION_LENGTH = 600;
 const STORY_SECONDS = 25;
 const CARD_DRAW_SECONDS=45;
+const BUY_SECONDS=20, CASH_RESERVE=50, SPECTATOR_GRACE_SECONDS=20, SPECTATOR_REWARD=10;
 const BOT_ACCURACY = 0.65; // 機器人不保證每題答對
 const BOT_STEP_DELAY_MS = 1200; // 定期 tick 觸發，保留演出節奏
 const ACHIEVEMENTS = Object.freeze([
@@ -211,7 +212,7 @@ class GameManager {
       if(bot)return {key:`duel:${d.id}:${d.round}:${bot.id}`,delayMs:4200,act:()=>this.duelChoice(room,bot.id,Math.floor(Math.random()*3))};
     }
     if(room.phase==='answering'&&room.poll&&room.pending?.question){
-      if(actor?.isBot){
+      if(actor?.isBot&&!room.pending.submitted){
         const p=room.pending;
         return {key:`answer:${room.poll.id}`,delayMs:4300,act:()=>this.answer(room,actor.id,this.botAnswerIndex(p.question))};
       }
@@ -357,6 +358,13 @@ class GameManager {
     room.updatedAt=Date.now();
   }
 
+  waitingSpectators(room){
+    return !!room.poll&&room.players.some(p=>p.id!==room.currentPlayerId&&!p.isBot&&p.connected&&!Object.hasOwn(room.poll.choices,p.id));
+  }
+  settleSubmitted(room){
+    const p=room.pending?.submitted;
+    if(p)this.resolveAnswer(room,room.players.find(x=>x.id===room.currentPlayerId),p.correct,{reason:'answer',selectedIndex:p.selectedIndex});
+  }
   spectatorGuess(room,playerId,choice) {
     if(room.status!=='playing'||room.phase!=='answering'||!room.pending?.question||!room.poll)
       throw new GameError('現在沒有開放的觀戰猜題。');
@@ -367,6 +375,7 @@ class GameManager {
     if(Object.hasOwn(room.poll.choices,playerId))throw new GameError('本題已猜過，不能更改。');
     room.poll.choices[playerId]=choice;
     room.updatedAt=Date.now();
+    if(room.pending.submitted&&!this.waitingSpectators(room))this.settleSubmitted(room);
   }
 
   beginStory(room,kind,card,tile) {
@@ -472,8 +481,8 @@ class GameManager {
           message(room,`🚫 ${player.name} 本回合付保釋金出獄，因前科限制不能購買「${tile.name}」。`);
           this.beginBetween(room);return;
         }
-        if (player.cash < tile.price) {
-          message(room, `💰 ${player.name} 的 $${player.cash} 不夠購買「${tile.name}」（$${tile.price}）。`);
+        if (player.cash < tile.price+CASH_RESERVE) {
+          message(room, `💰 ${player.name} 的 $${player.cash} 不足以購買「${tile.name}」（$${tile.price}）並保留 $${CASH_RESERVE} 周轉金。`);
           this.beginBetween(room); return;
         }
         this.ask(room,'purchase',{tileId:tile.id},{label:`購買 ${tile.name}`});
@@ -490,7 +499,7 @@ class GameManager {
         message(room,'🛡️ '+player.name+' 使用租金保護券，經過「'+tile.name+'」免付過路費且不觸發加賽！');
         this.beginBetween(room);return;
       }
-      if (player.cash>=tile.rent) {
+      if (player.cash>tile.rent) {
         changeCash(player,-tile.rent);changeCash(owner,tile.rent);
         message(room, `🏠 ${player.name} 支付 $${tile.rent} 過路費給屋主 ${owner.name}。`);
         this.beginDuel(room,player,owner,tile);return;
@@ -502,7 +511,7 @@ class GameManager {
     if(type==='rest') {changeCash(player,30);message(room, `🌈 ${player.name} 休息補給，得到 $30。`); this.beginBetween(room);return;}
     if(type==='start') {message(room, '🏁 起點！別忘了經過起點時會領到薪水。');this.beginBetween(room);return;}
     if(type==='tax') {
-      if(player.cash>=60) {changeCash(player,-60);message(room, `🧾 ${player.name} 繳交稅金 $60。`);this.beginBetween(room);}
+      if(player.cash>60) {changeCash(player,-60);message(room, `🧾 ${player.name} 繳交稅金 $60。`);this.beginBetween(room);}
       else {this.ask(room,'rescue',{cause:'tax',rent:60},{label:'稅金救援'});}
       return;
     }
@@ -519,9 +528,15 @@ class GameManager {
     const player=requireTurn(room,playerId);
     if(room.phase!=='answering'||!room.pending) throw new GameError('目前沒有等待作答的題目。');
     const pending=room.pending;
+    if(pending.submitted)throw new GameError('你已交卷，請等待其他玩家。');
     if(!Number.isInteger(choice) || choice < 0 || choice >= pending.question.options.length) throw new GameError('請選擇有效的答案。');
     const timedOut=Date.now()>pending.expiresAt;
     const correct=choice===pending.question.correctIndex && !timedOut;
+    if(!timedOut&&this.waitingSpectators(room)){
+      pending.submitted={correct,selectedIndex:choice};
+      pending.expiresAt=Math.min(pending.expiresAt,Date.now()+SPECTATOR_GRACE_SECONDS*1000);
+      message(room,'📝 '+player.name+' 已交卷，等待其他冒險家作答。');return;
+    }
     return this.resolveAnswer(room,player,correct,{reason:timedOut?'timeout':'answer',selectedIndex:timedOut?null:choice});
   }
 
@@ -545,7 +560,7 @@ class GameManager {
           const spectator=room.players.find(p=>p.id===id);
           if(!spectator)continue;
           spectator.spectatorAttempted++;
-          if(index===q.correctIndex)spectator.spectatorCorrect++;
+          if(index===q.correctIndex){spectator.spectatorCorrect++;if(!spectator.isBot){changeCash(spectator,SPECTATOR_REWARD);message(room,'💡 '+spectator.name+' 觀戰答對，獲得 $'+SPECTATOR_REWARD+'。');}}
           this.checkAchievements(room,spectator);
         }
       }else room.lastPoll=null;
@@ -554,7 +569,7 @@ class GameManager {
     room.pending=null;
     if(reason!=='skipped')this.checkAchievements(room,player);
     const result={
-      correct,correctAnswer:q.correctText,explanation:q.explanation,at:Date.now(),
+      reason,correct,correctAnswer:q.correctText,explanation:q.explanation,at:Date.now(),
       // 正解與作答選項僅在題目結束後公布，便於直接對照題幹與解析。
       questionText:q.text,questionOptions:[...q.options],questionDiagram:q.diagram,correctIndex:q.correctIndex,
       selectedIndex:reason==='answer'?selectedIndex:null
@@ -563,6 +578,7 @@ class GameManager {
     message(room,reason==='skipped'
       ? `⏭️ 房主略過 ${player.name} 的題目（不列入學習統計）。正解是「${q.correctText}」。${q.explanation}`
       : `${correct?'✅':'❌'} ${player.name} ${correct?'答對了！':reason==='timeout'?'作答逾時。':'未答對。'}正解是「${q.correctText}」。${q.explanation}`);
+    if(reason==='skipped'){this.beginBetween(room);return;}
     if(pending.type==='boss'&&!pending.context.card) {
       const nextCount=pending.correctCount+Number(correct);
       if(pending.stage<2) {
@@ -576,8 +592,8 @@ class GameManager {
     }
     if(pending.type==='purchase') {
       const tile=BOARD[pending.context.tileId];
-      if(correct && !room.properties[tile.id] && player.cash>=tile.price) {
-        room.phase='buying';room.pending={type:'buying',tileId:tile.id};
+      if(correct && !room.properties[tile.id] && player.cash>=tile.price+CASH_RESERVE) {
+        room.phase='buying';room.pending={type:'buying',tileId:tile.id,expiresAt:Date.now()+BUY_SECONDS*1000};
         message(room, `🏡 ${player.name} 已答對，現在可以用 $${tile.price} 購買「${tile.name}」，也可放棄。`);
       } else {
         message(room, `🏠 ${player.name} 本次無法購買「${tile.name}」。`);
@@ -588,21 +604,21 @@ class GameManager {
     if(pending.type==='rescue'&&!pending.context.card) {
       const {cause,rent,ownerId}=pending.context;
       if(cause==='rent') {
-        const paid=Math.min(rent,player.cash);
+        const paid=Math.min(rent,correct?Math.max(0,player.cash-CASH_RESERVE):player.cash);
         changeCash(player,-paid);
         const owner=room.players.find(p=>p.id===ownerId);
         if(owner) changeCash(owner,correct?rent:paid);
         if(!correct) player.missedTurns++;
         message(room, correct
-          ? `🛟 救援成功！${player.name} 支出 $${paid}，學習基金補足 $${rent-paid}，屋主獲得完整租金。`
+          ? `🛟 救援成功！${player.name} 支出 $${paid}，學習基金補足 $${rent-paid}，屋主獲得完整租金；保留現金，本次免加賽。`
           : `💸 救援未成功：${player.name} 支出現金 $${paid}，並暫停下次擲骰一次。`);
       } else {
-        const paid=Math.min(player.cash,correct?30:60);
+        const paid=Math.min(correct?Math.max(0,player.cash-CASH_RESERVE):player.cash,correct?30:60);
         changeCash(player,-paid);
         if(!correct) player.missedTurns++;
         message(room, `🧾 ${correct?'答對減半':'未答對'}，${player.name} 實際繳出 $${paid}${correct?'':'，並暫停下次擲骰一次'}。`);
       }
-      if(cause==='rent') {
+      if(cause==='rent'&&!correct) {
         const owner=room.players.find(p=>p.id===ownerId);
         const tile=BOARD[pending.context.tileId];
         if(owner && tile) this.beginDuel(room,player,owner,tile);
@@ -801,7 +817,8 @@ class GameManager {
     if(room.phase!=='buying'||room.pending?.type!=='buying') throw new GameError('沒有正在等待購地決定的房產。');
     const tile=BOARD[room.pending.tileId];
     if(buy) {
-      if(room.properties[tile.id] || player.cash<tile.price) throw new GameError('房產已售出或資金不足。');
+      if(room.pending.expiresAt<=Date.now())throw new GameError('購地時間已結束。');
+      if(room.properties[tile.id] || player.cash<tile.price+CASH_RESERVE) throw new GameError('房產已售出或購買後不足 $50 周轉金。');
       changeCash(player,-tile.price);
       player.properties.push(tile.id);
       room.properties[tile.id]=player.id;
@@ -913,7 +930,7 @@ class GameManager {
       durationMinutes:room.durationMinutes,endsAt:room.endsAt,questionSeconds:room.questionSeconds,bonusStage:room.bonusStage,
       betweenExpiresAt:room.phase==='between'?room.betweenExpiresAt:null,
       jailChoiceExpiresAt:room.phase==='jail-choice'?room.jailChoiceExpiresAt:null,
-      jailBail:JAIL_BAIL,shareTotal:SHARE_TOTAL,finishReason:room.finishReason||null,
+      jailBail:JAIL_BAIL,shareTotal:SHARE_TOTAL,cashReserve:CASH_RESERVE,spectatorReward:SPECTATOR_REWARD,finishReason:room.finishReason||null,
       bankruptPlayerId:room.bankruptPlayerId||null,
       players:room.players.map(p=>({id:p.id,name:p.name,animal:p.animal,host:p.host,isBot:!!p.isBot,
         connected:p.connected,cash:p.cash,properties:p.properties,position:p.position,
@@ -921,7 +938,7 @@ class GameManager {
         achievements:[...p.achievements],titleId:p.titleId})),
       achievementCatalog:ACHIEVEMENTS,lastAchievement:room.lastAchievement,
       mySpectatorScore:(()=>{const mine=room.players.find(p=>p.id===viewerId);return mine?{correct:mine.spectatorCorrect,attempted:mine.spectatorAttempted}:null;})(),
-      spectatorPoll:room.poll?{id:room.poll.id,total:Math.max(0,room.players.length-1),submitted:Object.keys(room.poll.choices).length,
+      spectatorPoll:room.poll?{id:room.poll.id,total:Math.max(0,room.players.length-1),submitted:Object.keys(room.poll.choices).length,waitingHumans:room.players.filter(p=>p.id!==room.currentPlayerId&&!p.isBot&&p.connected&&!Object.hasOwn(room.poll.choices,p.id)).length,
         myChoice:viewerId&&Object.hasOwn(room.poll.choices,viewerId)?room.poll.choices[viewerId]:null}:null,
       lastPoll:room.lastPoll?{id:room.lastPoll.id,questionId:room.lastPoll.questionId,total:room.lastPoll.total,
         correctCount:room.lastPoll.correctCount,myCorrect:viewerId&&Object.hasOwn(room.lastPoll.byViewer,viewerId)?room.lastPoll.byViewer[viewerId]:null}:null,
@@ -933,11 +950,11 @@ class GameManager {
       pending:room.pending && (room.pending.type==='card-draw'
         ? {type:'card-draw',kind:room.pending.kind,expiresAt:room.pending.expiresAt}
         : room.pending.type==='buying'
-        ? {type:'buying',tileId:room.pending.tileId}
+        ? {type:'buying',tileId:room.pending.tileId,expiresAt:room.pending.expiresAt}
         : room.pending.type==='story'
           ? {type:'story',story:{title:room.pending.card.title,scene:room.pending.scene,
               choices:room.pending.choices.map(({id,label,detail,success,fail})=>({id,label,detail,success,fail}))},expiresAt:room.pending.expiresAt}
-        : {type:room.pending.type,stage:room.pending.stage,total:room.pending.total,
+        : {type:room.pending.type,stage:room.pending.stage,total:room.pending.total,actorSubmitted:!!room.pending.submitted,
            card:room.pending.context?.card
              ? {title:room.pending.context.card.title,detail:room.pending.context.card.detail} : null,
            question:{id:room.pending.question.id,text:room.pending.question.text,
@@ -974,6 +991,12 @@ class GameManager {
       if(room.status!=='playing'){if(changed)onChange(room);continue;}
       if(room.phase==='story'&&room.pending?.expiresAt<=now){
         this.chooseStory(room,room.currentPlayerId,'safe',true);changed=true;
+      }
+      if(room.phase==='buying'&&room.pending?.expiresAt<=now){
+        message(room,'⏳ 購地選擇逾時，自動放棄購地。');this.decideBuy(room,room.currentPlayerId,false);changed=true;
+      }
+      if(room.phase==='answering'&&room.pending?.submitted&&(!this.waitingSpectators(room)||room.pending.expiresAt<=now)){
+        this.settleSubmitted(room);changed=true;
       }
       if(room.phase==='answering'&&room.pending?.expiresAt && room.pending.expiresAt<=now){
         const p=room.players.find(p=>p.id===room.currentPlayerId);

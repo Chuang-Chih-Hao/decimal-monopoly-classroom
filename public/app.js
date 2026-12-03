@@ -1,7 +1,7 @@
 /* 速率富翁前端：所有資產、擲骰、判分都以伺服器狀態為準。 */
 (() => {
   'use strict';
-  const CLIENT_VERSION='3.0.0';
+  const CLIENT_VERSION='3.0.1';
   const socket=io({transports:['websocket','polling'],reconnection:true});
   const sound=window.DecimalMonopolyAudio;
   const playSound=(kind,detail)=>sound?.play(kind,detail);
@@ -982,7 +982,7 @@
     }else if(phase==='story'){
       el.innerHTML=`<div class="phase-help">${turn?'🔮 命運事件！請選擇一條冒險路線。':'🔮 '+esc(activePlayer()?.name)+' 正在決定命運分支！'}</div>`;
     }else if(phase==='answering'){
-      el.innerHTML=`<div class="phase-help">${turn?'📖 你遇到了數學挑戰！請看下方題目。':'📖 '+esc(activePlayer()?.name)+' 正在挑戰速率應用，大家可以一起計算！'}</div>`;
+      el.innerHTML=`<div class="phase-help">${turn?(state.pending?.actorSubmitted?'✅ 已交卷，等待大家作答。':'📖 你遇到了數學挑戰！請看下方題目。'):'📖 '+esc(activePlayer()?.name)+' 正在挑戰速率應用，大家可以一起計算！'}</div>`;
     }else if(phase==='buying'){
       el.innerHTML=`<div class="phase-help">${turn?'🏡 答對了！決定要不要購買這間店。':'🏡 等待 '+esc(activePlayer()?.name)+' 決定是否購地…'}</div>`;
     }else if(phase==='duel'){
@@ -1087,19 +1087,20 @@
     }
     if(p.type==='buying'){
       const tile=state.board.find(t=>t.id===p.tileId);
-      el.innerHTML=`<div class="question-tag">🏡 購買土地</div><h3>恭喜通過計算！你要買下「${esc(tile.name)}」嗎？</h3><div class="buy-info"><strong>購地 ${money(tile.price)}</strong><small>未來其他玩家走到這格，將支付租金 ${money(tile.rent)} 給你。</small></div>${turn?'<div class="buy-actions"><button id="buy-yes" class="btn primary">💰 買下它！</button><button id="buy-no" class="btn outline">這次不要</button></div>':'<p class="question-hint">等這回合的玩家做決定…</p>'}`;
+      const reserve=state.cashReserve||50,after=(activePlayer()?.cash||0)-tile.price;
+      el.innerHTML=`<div class="question-tag">🏡 購買土地</div><h3>恭喜通過計算！你要買下「${esc(tile.name)}」嗎？</h3><div class="buy-info"><strong>購地 ${money(tile.price)}</strong><small>未來其他玩家走到這格，將支付租金 ${money(tile.rent)} 給你。</small></div><p class="question-hint">購買後剩餘現金：<strong>${money(after)}</strong>；至少保留 ${money(reserve)} 周轉金。</p><p id="buy-timer" class="question-hint" role="status"></p>${turn?`<div class="buy-actions"><button id="buy-yes" class="btn primary" ${after<reserve?'disabled':''}>💰 買下它！</button><button id="buy-no" class="btn outline">這次不要</button></div>`:'<p class="question-hint">等這回合的玩家做決定…</p>'}`;
       $('buy-yes')?.addEventListener('click',()=>request('buy',{buy:true}));
       $('buy-no')?.addEventListener('click',()=>request('buy',{buy:false}));
-      return;
+      updateTimer();return;
     }
     const opts=p.question.options;
     const poll=state.spectatorPoll;
     const hasGuessed=poll?.myChoice!==null && poll?.myChoice!==undefined;
     const canGuess=!isMyTurn()&&!activeRollAnimation&&poll&&!hasGuessed;
-    const spectatorNote=isMyTurn()?'選出正確答案；作答送出後不能更改。':hasGuessed?'✅ 你已送出觀戰猜題，答案保密，等待揭曉。':'👀 你也可以選一個答案參與觀戰猜題；不會扣款，也不計入正式答題分數。';
+    const spectatorNote=isMyTurn()?(p.actorSubmitted?'✅ 你已交卷！答案保密，等待其他在線玩家作答。':'選出正確答案；交卷後不能更改，其他玩家最多再有 20 秒。'):hasGuessed?'✅ 你已送出觀戰猜題，答案保密，等待揭曉。':'👀 一起作答！答對獲得 '+money(state.spectatorReward||10)+'，答錯不扣錢，不計入正式答題分數。';
     const eventHeader=p.card?`<div class="event-card-head">🎴 ${esc(p.card.title)}<small>${esc(p.card.choiceLabel||'')}${p.card.detail?'｜'+esc(p.card.detail):''}</small></div>`:'';
     const nextRound=p.total>1?` · 第 ${p.stage} / ${p.total} 題`:'';
-    el.innerHTML=`<div class="question-tag">📝 ${esc(typeNames[p.type]||'數學挑戰')}${nextRound}</div>${eventHeader}<h3>${esc(p.question.text)}</h3>${renderSpeedDiagram(p.question.diagram)}<div class="scratchpad-launch"><button type="button" id="scratchpad-open" class="btn outline">✏️ 打開計算紙與計算機</button><small>可寫、可擦、可復原；只供自己使用</small></div><div class="timer-bar"><div id="timer-fill" class="timer-fill"></div></div><div id="timer-label" class="question-hint"></div><div class="options">${opts.map((option,i)=>`<button class="option-btn${hasGuessed&&poll?.myChoice===i?' spectator-selected':''}" data-${turn?'choice':'spectator-choice'}="${i}" ${!turn&&!canGuess?'disabled':''}><span style="opacity:.55">${'ABCD'[i]}.</span> ${esc(option)}</button>`).join('')}</div><div class="question-hint">${spectatorNote}${poll?'｜已有 '+poll.submitted+' / '+poll.total+' 位觀戰者提交':''}</div>`;
+    el.innerHTML=`<div class="question-tag">📝 ${esc(typeNames[p.type]||'數學挑戰')}${nextRound}</div>${eventHeader}<h3>${esc(p.question.text)}</h3>${renderSpeedDiagram(p.question.diagram)}<div class="scratchpad-launch"><button type="button" id="scratchpad-open" class="btn outline">✏️ 打開計算紙與計算機</button><small>可寫、可擦、可復原；只供自己使用</small></div><div class="timer-bar"><div id="timer-fill" class="timer-fill"></div></div><div id="timer-label" class="question-hint"></div><div class="options">${opts.map((option,i)=>`<button class="option-btn${hasGuessed&&poll?.myChoice===i?' spectator-selected':''}" data-${turn?'choice':'spectator-choice'}="${i}" ${(turn&&p.actorSubmitted)||(!turn&&!canGuess)?'disabled':''}><span style="opacity:.55">${'ABCD'[i]}.</span> ${esc(option)}</button>`).join('')}</div><div class="question-hint">${spectatorNote}${poll?'｜已有 '+poll.submitted+' / '+poll.total+' 位觀戰者提交':''}</div>`;
     $('scratchpad-open')?.addEventListener('click',()=>window.CircleScratchpad?.open({
       key:state.code+':'+p.type+':'+p.question.id+':'+(p.stage||1),
       text:p.question.text,diagramHtml:renderSpeedDiagram(p.question.diagram)
@@ -1107,7 +1108,7 @@
     el.querySelectorAll('[data-choice]').forEach(b=>b.addEventListener('click',()=>{
       const index=Number(b.dataset.choice);
       el.querySelectorAll('[data-choice]').forEach(x=>x.disabled=true);
-      request('answer',{index});
+      request('answer',{index},ok=>{if(!ok&&state?.phase==='answering')renderQuestion();});
     }));
     el.querySelectorAll('[data-spectator-choice]').forEach(btn=>btn.addEventListener('click',()=>{
       el.querySelectorAll('[data-spectator-choice]').forEach(b=>b.disabled=true);
@@ -1120,9 +1121,11 @@
     if(p?.expiresAt){
     const rem=Math.max(0,Math.ceil((p.expiresAt-Date.now())/1000));
     const timer=$('timer-label'),fill=$('timer-fill');
-    if(timer)timer.textContent=`⏱️ 還有 ${rem} 秒（本題 ${state?.questionSeconds||120} 秒）｜可使用紙筆計算；逾時視為未答對`;
-    if(fill){fill.style.width=`${Math.min(100,rem/(state?.questionSeconds||120)*100)}%`;fill.style.background=rem<20?'#d77470':'#e6a267';}
+    if(timer)timer.textContent=p.actorSubmitted?`⏱️ 共同作答剩 ${rem} 秒｜等待 ${state.spectatorPoll?.waitingHumans??0} 位在線真人；全員交卷即揭曉`:`⏱️ 還有 ${rem} 秒（本題 ${state?.questionSeconds||120} 秒）｜可使用紙筆計算；逾時視為未答對`;
+    if(fill){fill.style.width=`${Math.min(100,rem/(p.actorSubmitted?20:(state?.questionSeconds||120))*100)}%`;fill.style.background=rem<20?'#d77470':'#e6a267';}
     }
+    const buyTimer=$('buy-timer');
+    if(buyTimer&&p?.type==='buying'){const left=Math.max(0,Math.ceil((p.expiresAt-Date.now())/1000));buyTimer.textContent=`⏳ 購地剩 ${left} 秒，逾時自動放棄；不扣款。`;if(left===0&&$('buy-yes'))$('buy-yes').disabled=true;}
     const jailTimer=$('jail-timer');
     if(jailTimer&&state?.phase==='jail-choice'){
       const left=Math.max(0,Math.ceil(((state.jailChoiceExpiresAt||Date.now())-Date.now())/1000));
@@ -1156,8 +1159,8 @@
       ${r.selectedIndex===null?'<div class="result-choice-hint">本題未提交答案（逾時或由房主略過）。</div>':''}
     </div>`:'';
     const poll=state.lastPoll;
-    const pollHtml=poll?`<div class="spectator-summary">👀 本題觀戰：${poll.correctCount} / ${poll.total} 人猜對${poll.myCorrect===true?' · ✅ 你也猜對了！':poll.myCorrect===false?' · 📘 下次再挑戰！':''}</div>`:'';
-    el.innerHTML=`<div class="result-head">${r.correct?'✅ 計算正確！':'📘 解題解析'}</div>${questionHtml}<div class="result-answer">正確答案：<strong>${esc(r.correctAnswer)}</strong><br/>${esc(r.explanation)}</div>${pollHtml}`;
+    const pollHtml=poll?`<div class="spectator-summary">👀 本題觀戰：${poll.correctCount} / ${poll.total} 人猜對${poll.myCorrect===true?' · ✅ 你也答對了！獲得 '+money(state.spectatorReward||10):poll.myCorrect===false?' · 📘 下次再挑戰！':''}</div>`:'';
+    el.innerHTML=`<div class="result-head">${r.reason==='skipped'?'⏭️ 房主略過（免罰）':r.correct?'✅ 計算正確！':'📘 解題解析'}</div>${questionHtml}<div class="result-answer">正確答案：<strong>${esc(r.correctAnswer)}</strong><br/>${esc(r.explanation)}</div>${pollHtml}`;
   }
   function landValue(p){return p.properties.reduce((sum,id)=>sum+(state.board[id]?.price||0),0);}
   function wealth(p){return p.cash+landValue(p);}

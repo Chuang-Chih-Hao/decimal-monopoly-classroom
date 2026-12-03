@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const {BANK,TOTAL,SKILLS}=require('../questions');
 const {GameManager}=require('../game');
 const all=Object.values(BANK).flat();
+function answerAndReveal(game,room,id,index){game.answer(room,id,index);if(room.pending?.submitted)game.settleSubmitted(room);}
 const round=n=>Math.round((n+Number.EPSILON)*10)/10;
 const val=row=>Number(row.match(/[-+]?\d+(?:\.\d+)?/)?.[0]);
 const field=(rows,key)=>rows.find(row=>row.startsWith(key+'：'));
@@ -111,7 +112,7 @@ test('答題前伺服器只傳已知條件及選項，不透露正解；解答�
  assert.equal(pending.id,q.id);assert.deepEqual(pending.diagram,q.diagram);
  assert.equal(pending.correctIndex,undefined);assert.equal(pending.correctText,undefined);
  assert.ok(pending.diagram.rows.includes('時間：？'));
- game.answer(room,host.id,room.pending.question.correctIndex);
+ answerAndReveal(game,room,host.id,room.pending.question.correctIndex);
  const result=game.publicState(room,host.id).lastResult;
  assert.deepEqual(result.questionDiagram,q.diagram);
  assert.equal(result.questionText,q.question);assert.equal(result.correctAnswer,q.answer);
@@ -122,7 +123,7 @@ test('速率高手、換算達人成就依新技能分類解鎖',()=>{
  game.join(room.code,'同學','🐈');game.start(room,host.id);
  for(const [kind,skill,title] of [['calc','speed','speed_master'],['discount','conversion','conversion_master']]){
    for(const q of BANK[kind].filter(q=>q.skill===skill).slice(0,2)){
-     room.questionQueues[kind]=[q.id];game.ask(room,kind);game.answer(room,host.id,room.pending.question.correctIndex);
+     room.questionQueues[kind]=[q.id];game.ask(room,kind);answerAndReveal(game,room,host.id,room.pending.question.correctIndex);
    }
    assert.ok(host.achievements.includes(title),title);
  }

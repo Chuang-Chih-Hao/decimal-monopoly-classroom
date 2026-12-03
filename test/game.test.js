@@ -17,6 +17,11 @@ function forceDie(game,room,playerId,die) {
   Math.random=()=> (die-1)/6+0.00001;
   try {return game.roll(room,playerId);} finally {Math.random=old;}
 }
+// Existing rule tests exercise the post-reveal state; newer tests below exercise the real shared deadline.
+function answerAndReveal(game,room,playerId,index){
+  game.answer(room,playerId,index);
+  if(room.pending?.submitted)game.settleSubmitted(room);
+}
 function chooseCorrect(room) {return room.pending.question.correctIndex;}
 function chooseWrong(room) {return (room.pending.question.correctIndex+1)%room.pending.question.options.length;}
 
@@ -56,7 +61,7 @@ test('答對購地，付購地金額並取得所有權，前端看不到正解',
   assert.equal(snapshot.pending.question.correctIndex,undefined);
   assert.equal(snapshot.pending.question.correctText,undefined);
   assert.equal(JSON.stringify(snapshot).includes('correctIndex'),false);
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(room.phase,'buying');
   game.decideBuy(room,host.id,true);
   assert.equal(host.cash,760);assert.equal(room.properties[1],host.id);
@@ -66,10 +71,10 @@ test('答對購地，付購地金額並取得所有權，前端看不到正解',
 test('答錯購地不可買房；不能重複作答',()=>{
   const {game,room,host}=setup();
   forceDie(game,room,host.id,1);
-  game.answer(room,host.id,chooseWrong(room));
+  answerAndReveal(game,room,host.id,chooseWrong(room));
   assert.equal(room.phase,'between');
   assert.equal(room.properties[1],undefined);
-  assert.throws(()=>game.answer(room,host.id,0),GameError);
+  assert.throws(()=>answerAndReveal(game,room,host.id,0),GameError);
 });
 
 test('正常過路費從租客轉給屋主',()=>{
@@ -91,13 +96,14 @@ test('租金不足先作救援題，答對有補助，答錯暫停下一輪',()=
     game.nextTurn(room,host.id,true);
     forceDie(game,room,student.id,1);
     assert.equal(room.phase,'answering');assert.equal(room.pending.type,'rescue');
-    game.answer(room,student.id,correct?chooseCorrect(room):chooseWrong(room));
-    assert.equal(student.cash,0);
+    answerAndReveal(game,room,student.id,correct?chooseCorrect(room):chooseWrong(room));
+    assert.equal(student.cash,correct?10:0);
     assert.equal(host.cash,correct?935:910);
     assert.equal(student.missedTurns,correct?0:1);
-    assert.equal(room.status,'finished','現金耗盡時須立即結算');
-    assert.equal(room.finishReason,'bankrupt');
-    assert.equal(room.bankruptPlayerId,student.id);
+    assert.equal(room.status,correct?'playing':'finished');
+    assert.equal(room.finishReason,correct?null:'bankrupt');
+    assert.equal(room.bankruptPlayerId,correct?null:student.id);
+    assert.equal(room.duel,null);
   }
 });
 
@@ -106,9 +112,9 @@ test('Boss 有 2 道題，兩題對加 $140、只有一題對加 $45',()=>{
   host.position=20;
   forceDie(game,room,host.id,1);
   assert.equal(room.pending.type,'boss');assert.equal(room.pending.total,2);
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(room.pending.stage,2);
-  game.answer(room,host.id,chooseWrong(room));
+  answerAndReveal(game,room,host.id,chooseWrong(room));
   assert.equal(host.cash,945);assert.equal(room.phase,'between');
   assert.equal(host.attempted,2);assert.equal(host.correct,1);
 });
@@ -287,7 +293,7 @@ test('救援耗盡現金後直接破產結算，不再進入雙人對戰',()=>{
   game.nextTurn(room,host.id,true);
   student.cash=10;forceDie(game,room,student.id,1);
   assert.equal(room.pending.type,'rescue');
-  game.answer(room,student.id,chooseCorrect(room));
+  answerAndReveal(game,room,student.id,chooseWrong(room));
   assert.equal(student.cash,0);
   assert.equal(room.status,'finished');
   assert.equal(room.duel,null);
@@ -311,7 +317,7 @@ test('30 分鐘到期後由伺服器自動結算；進行中的答題不會被�
   game.ask(room,'calc');room.endsAt=Date.now()-1;
   game.tick(()=>{});
   assert.equal(room.status,'playing');
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   game.tick(()=>{});
   assert.equal(room.status,'finished');
 });
@@ -321,7 +327,7 @@ test('後段加碼會更新獎勵，答對數學題額外獲得 $30',()=>{
   room.endsAt=Date.now()+9*60*1000; // 從 30 分鐘原始期限倒推，已遊玩 21 分鐘
   game.tick(()=>{});
   assert.equal(room.bonusStage,2);
-  game.ask(room,'calc');game.answer(room,host.id,chooseCorrect(room));
+  game.ask(room,'calc');answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(host.cash,900+45+30);
 });
 
@@ -390,9 +396,9 @@ test('依實際數學能力分類錯題；錯誤數與正確率、解析都正�
   room.questionQueues.chance=[BANK.chance[0].id];
   game.ask(room,'chance');
   assert.equal(room.pending.question.id,'chance-1');
-  game.answer(room,host.id,chooseWrong(room));
+  answerAndReveal(game,room,host.id,chooseWrong(room));
   room.questionQueues.chance=[BANK.chance[1].id];
-  game.ask(room,'chance');game.answer(room,host.id,chooseCorrect(room));
+  game.ask(room,'chance');answerAndReveal(game,room,host.id,chooseCorrect(room));
   game.finishByHost(room,host.id);
   const feedback=game.publicState(room,host.id).personalFeedback;
   assert.equal(feedback.attempted,2);
@@ -412,7 +418,7 @@ test('依實際數學能力分類錯題；錯誤數與正確率、解析都正�
 test('逾時與選錯分開標註，超時按答案亦視為逾時',()=>{
   const {game,room,host}=setup();
   game.ask(room,'calc');room.pending.expiresAt=Date.now()-10;
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   game.finishByHost(room,host.id);
   const feedback=game.publicState(room,host.id).personalFeedback;
   assert.equal(feedback.attempted,1);
@@ -429,7 +435,7 @@ test('教師跳過題目不列入學習弱項，重新開局清除舊資料',()=
   assert.equal(host.answerHistory.length,0);
   game.nextTurn(room,host.id,true); // 重新輪到教師角色
   game.ask(room,'discount');
-  game.answer(room,host.id,chooseWrong(room));
+  answerAndReveal(game,room,host.id,chooseWrong(room));
   game.finishByHost(room,host.id);
   assert.equal(game.publicState(room,host.id).personalFeedback.wrong,1);
   game.reset(room,host.id);
@@ -505,15 +511,15 @@ test('同局結束後學生可提交並修改文字回饋，房主可查看，�
 
 test('調整金錢平衡：普通題、寶箱與 Boss 頒發較少獎金，基礎購地規則不變',()=>{
   const {game,room,host}=setup();
-  game.ask(room,'calc');game.answer(room,host.id,chooseCorrect(room));
+  game.ask(room,'calc');answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(host.cash,945); // 普通數學題從 85 降到 45
-  game.ask(room,'compare');game.answer(room,host.id,chooseCorrect(room));
+  game.ask(room,'compare');answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(host.cash,1010); // 比價題從 130 降到 65
-  game.ask(room,'chest');game.answer(room,host.id,chooseCorrect(room));
+  game.ask(room,'chest');answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(host.cash,1100); // 寶箱從 180 降到 90
-  room.bonusStage=1;game.ask(room,'discount');game.answer(room,host.id,chooseCorrect(room));
+  room.bonusStage=1;game.ask(room,'discount');answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(host.cash,1165); // 折扣題 50 + 中場 15
-  room.bonusStage=2;game.ask(room,'discount');game.answer(room,host.id,chooseCorrect(room));
+  room.bonusStage=2;game.ask(room,'discount');answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(host.cash,1245); // 折扣題 50 + 最後 30
 });
 
@@ -532,11 +538,11 @@ test('全員觀戰猜題：非當回合玩家可投一票，答案揭曉前不�
   assert.equal(game.publicState(room,host.id).spectatorPoll.submitted,1);
   assert.equal(JSON.stringify(game.publicState(room,host.id)).includes('correctIndex'),false);
   assert.equal(student.attempted,0);
-  game.answer(room,host.id,index);
+  answerAndReveal(game,room,host.id,index);
   assert.equal(game.publicState(room,host.id).lastPoll.correctCount,1);
   assert.equal(game.publicState(room,student.id).lastPoll.myCorrect,true);
   assert.equal(game.publicState(room,host.id).lastPoll.myCorrect,null);
-  assert.equal(student.cash,room.startMoney);
+  assert.equal(student.cash,room.startMoney+10);
   assert.equal(student.attempted,0);
   assert.equal(student.answerHistory.length,0);
 });
@@ -544,7 +550,7 @@ test('全員觀戰猜題：非當回合玩家可投一票，答案揭曉前不�
 test('觀戰猜題：答錯不扣現金、正式答題統計不變，跳過題目不計觀戰成績',()=>{
   const {game,room,host,student}=setup();
   game.ask(room,'calc');game.spectatorGuess(room,student.id,chooseWrong(room));
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(student.spectatorAttempted,1);
   assert.equal(student.spectatorCorrect,0);
   assert.equal(student.attempted,0);
@@ -562,7 +568,7 @@ test('觀戰連續猜對三題可解鎖觀戰成就，稱號可裝備但不能�
   for(let n=0;n<3;n++){
     game.ask(room,'discount');
     game.spectatorGuess(room,student.id,chooseCorrect(room));
-    game.answer(room,host.id,chooseWrong(room));
+    answerAndReveal(game,room,host.id,chooseWrong(room));
   }
   assert.equal(student.spectatorCorrect,3);
   assert.equal(student.attempted,0);
@@ -624,7 +630,7 @@ test('抽到答題卡才開啟速率題；超時自動抽牌；房主可略過',
     assert.equal(room.phase,'answering');
     assert.equal(room.pending.type,'chance');
     assert.equal(room.pending.context.card.success,85);
-    game.answer(room,host.id,chooseCorrect(room));
+    answerAndReveal(game,room,host.id,chooseCorrect(room));
     assert.equal(host.cash,985);
     game.nextTurn(room,host.id,true);
     room.currentPlayerId=host.id;
@@ -645,18 +651,18 @@ test('抽到答題卡才開啟速率題；超時自動抽牌；房主可略過',
 test('成就與稱號：正式答題、購地達標自動解鎖，結算後保留、重開局清空',()=>{
   const {game,room,host}=setup();
   game.ask(room,'calc');
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.ok(host.achievements.includes('first_answer'));
   const achievementQuestions=BANK.calc.filter(q=>q.skill==='speed').slice(0,2);
   assert.equal(achievementQuestions.length,2);
   for(const q of achievementQuestions){
     room.questionQueues.calc=[q.id];
-    game.ask(room,'calc');game.answer(room,host.id,chooseCorrect(room));
+    game.ask(room,'calc');answerAndReveal(game,room,host.id,chooseCorrect(room));
   }
   assert.ok(host.achievements.includes('three_correct'));
   assert.ok(host.achievements.includes('speed_master'));
   game.ask(room,'purchase',{tileId:1});
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   game.decideBuy(room,host.id,true);
   assert.ok(host.achievements.includes('first_property'));
   game.equipTitle(room,host.id,'speed_master');
@@ -677,6 +683,7 @@ function advanceBot(game,room) {
   assert.equal(game.botStep(room),false);
   assert.ok(room.botAction?.readyAt>Date.now());
   assert.equal(game.botStep(room,room.botAction.readyAt+1),true);
+  if(room.pending?.submitted)game.settleSubmitted(room);
 }
 
 test('v1.8.0 房主可新增機器人、不重複動物或暱稱、六人上限包含機器人',()=>{
@@ -799,7 +806,7 @@ test('v1.8.0 機器人能觀戰真人題目，但正式題目與班級學習統�
     const publicState=game.publicState(room,host.id);
     assert.equal(publicState.spectatorPoll.myChoice,null);
     assert.equal(JSON.stringify(publicState).includes('correctIndex'),false);
-    game.answer(room,host.id,chooseCorrect(room));
+    answerAndReveal(game,room,host.id,chooseCorrect(room));
     assert.equal(bot.spectatorCorrect,1);
     assert.equal(bot.attempted,0);
     game.finishByHost(room,host.id);
@@ -862,7 +869,7 @@ test('v1.8.2 題目作答後，詳解資料包含原題、四個選項和原本�
   assert.equal(game.publicState(room,host.id).pending.question.text,q.text);
   assert.equal(JSON.stringify(game.publicState(room,host.id)).includes('correctIndex'),false);
   const wrong=chooseWrong(room);
-  game.answer(room,host.id,wrong);
+  answerAndReveal(game,room,host.id,wrong);
   const result=game.publicState(room,host.id).lastResult;
   assert.equal(result.questionText,q.text);
   assert.deepEqual(result.questionOptions,q.options);
@@ -877,7 +884,7 @@ test('v1.8.2 答對、逾時與房主略過題目，詳解一樣有原題但不�
   const {game,room,host}=setup();
   game.ask(room,'calc');
   const q=room.pending.question;
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(room.lastResult.selectedIndex,q.correctIndex);
   assert.equal(room.lastResult.questionText,q.text);
   game.ask(room,'discount');
@@ -901,7 +908,7 @@ test('v1.8.2 進入回合完成狀態後才開始 60 秒倒數，並同步公開
   assert.equal(room.phase,'answering');
   assert.equal(room.betweenExpiresAt,null);
   assert.equal(game.publicState(room,host.id).betweenExpiresAt,null);
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(room.phase,'between');
   assert.ok(room.betweenExpiresAt>=before+59_000);
   assert.ok(room.betweenExpiresAt<=Date.now()+60_000);
@@ -912,7 +919,7 @@ test('v1.8.2 進入回合完成狀態後才開始 60 秒倒數，並同步公開
 test('v1.8.2 完成回合倒數到期自動換人，真人不按換人也不會卡住',()=>{
   const {game,room,host,student}=setup();
   game.ask(room,'calc');
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   const original=room.betweenExpiresAt;
   let broadcasts=0;
   game.tick(()=>broadcasts++);
@@ -933,7 +940,7 @@ test('v1.8.2 完成回合倒數到期自動換人，真人不按換人也不會�
 test('v1.8.2 在 60 秒內手動換人會取消倒數，後續不會再跳過一位',()=>{
   const {game,room,host,student}=setup();
   game.ask(room,'calc');
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   game.nextTurn(room,host.id);
   assert.equal(room.currentPlayerId,student.id);
   assert.equal(room.betweenExpiresAt,null);
@@ -948,9 +955,9 @@ test('v1.8.2 未完成作答、購地或雙人對戰時，不應用 60 秒回合
   game.tick(()=>{});
   assert.equal(room.phase,'answering');
   assert.equal(room.currentPlayerId,host.id);
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   game.ask(room,'purchase',{tileId:1});
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(room.phase,'buying');
   room.betweenExpiresAt=Date.now()-1;
   game.tick(()=>{});
@@ -971,7 +978,7 @@ test('v1.8.2 機器人仍可自動結束回合，倒數逾時不影響機器人�
   game.start(room,host.id);
   game.nextTurn(room,host.id,true);
   game.ask(room,'calc');
-  game.answer(room,bot.id,chooseCorrect(room));
+  answerAndReveal(game,room,bot.id,chooseCorrect(room));
   assert.equal(room.phase,'between');
   assert.ok(room.betweenExpiresAt>Date.now()+50_000);
   advanceBot(game,room);
@@ -1018,7 +1025,7 @@ test('v1.9.0 保釋：扣除 80 元，當回合不能買房；下回合限制解
   game.nextTurn(room,host.id,true);
   game.land(room,host,BOARD[1]);
   assert.equal(room.phase,'answering');
-  game.answer(room,host.id,chooseCorrect(room));
+  answerAndReveal(game,room,host.id,chooseCorrect(room));
   assert.equal(room.phase,'buying');
 });
 
@@ -1067,6 +1074,8 @@ test('v1.9.0 稅金、租金與保釋使任何玩家現金歸零時，立刻結�
   const {game,room,host}=setup();
   host.cash=60;
   game.land(room,host,{type:'tax'});
+  assert.equal(room.pending.type,'rescue');
+  answerAndReveal(game,room,host.id,chooseWrong(room));
   assert.equal(room.status,'finished');
   assert.equal(room.phase,'finished');
   assert.equal(room.finishReason,'bankrupt');
@@ -1199,9 +1208,89 @@ test('速率答題卡即使從救援或 Boss 題庫抽題，也只套用卡片�
     try{
       Math.random=()=>random;game.land(room,host,BOARD[8]);game.drawCard(room,host.id);
       assert.equal(room.pending.type,kind);
-      game.answer(room,host.id,chooseCorrect(room));
+      answerAndReveal(game,room,host.id,chooseCorrect(room));
       assert.equal(host.cash,900+reward);
       assert.equal(room.phase,'between');
     }finally{Math.random=old;}
   }
+});
+
+
+// v3.0.1: real shared submissions, no artificial immediate reveal.
+test('購地 20 秒逾時自動放棄，課堂時間到可正常結算',()=>{
+  const {game,room,host}=setup();
+  game.land(room,host,BOARD[1]);answerAndReveal(game,room,host.id,chooseCorrect(room));
+  assert.equal(room.phase,'buying');
+  assert.ok(room.pending.expiresAt>Date.now()+19000);
+  assert.equal(game.publicState(room,host.id).pending.expiresAt,room.pending.expiresAt);
+  room.pending.expiresAt=Date.now()-1;room.endsAt=Date.now()-1;
+  assert.throws(()=>game.decideBuy(room,host.id,true),GameError);
+  game.tick(()=>{});
+  assert.equal(room.status,'finished');assert.equal(host.cash,900);
+  assert.equal(room.properties[1],undefined);
+});
+test('購地最低周轉金由伺服器強制執行，剛好剩 50 元允許買地',()=>{
+  const {game,room,host}=setup();
+  host.cash=140;game.land(room,host,BOARD[1]);
+  assert.equal(room.phase,'between');assert.equal(host.cash,140);
+  host.cash=190;game.land(room,host,BOARD[1]);answerAndReveal(game,room,host.id,chooseCorrect(room));
+  assert.equal(room.phase,'buying');host.cash=189;
+  assert.throws(()=>game.decideBuy(room,host.id,true),GameError);
+  host.cash=190;game.decideBuy(room,host.id,true);
+  assert.equal(host.cash,50);assert.equal(room.properties[1],host.id);assert.equal(room.status,'playing');
+});
+test('救援答對保留現金、房主取得完整租金且免猜拳；剛好夠付也能救援',()=>{
+  for(const cash of [10,35]){
+    const {game,room,host,student}=setup();
+    room.properties[1]=host.id;host.properties.push(1);student.cash=cash;
+    game.nextTurn(room,host.id,true);game.land(room,student,BOARD[1]);
+    assert.equal(room.pending.type,'rescue');answerAndReveal(game,room,student.id,chooseCorrect(room));
+    assert.equal(student.cash,cash);assert.equal(host.cash,935);
+    assert.equal(room.status,'playing');assert.equal(room.phase,'between');assert.equal(room.duel,null);
+  }
+  const {game,room,host}=setup();host.cash=60;game.land(room,host,BOARD[18]);
+  answerAndReveal(game,room,host.id,chooseCorrect(room));assert.equal(host.cash,50);assert.equal(room.status,'playing');
+});
+test('教師略過公式陷阱、救援、Boss 和抽牌題均不扣款、不發獎、不計分',()=>{
+  for(const [kind,context] of [['scam',{}],['rescue',{cause:'tax',rent:60}],['boss',{}],['fate',{card:{title:'測試',success:80,fail:-80}}]]){
+    const {game,room,host,student}=setup();
+    game.ask(room,kind,context,{total:kind==='boss'?2:1});
+    game.spectatorGuess(room,student.id,chooseCorrect(room));
+    game.nextTurn(room,host.id,true);
+    assert.equal(host.cash,900);assert.equal(student.cash,900);assert.equal(host.attempted,0);
+    assert.equal(student.spectatorAttempted,0);assert.equal(host.missedTurns,0);
+    assert.equal(room.phase,'rolling');assert.equal(room.currentPlayerId,student.id);
+  }
+});
+test('共同作答：正式玩家先交卷，答案保密，觀戰者可晚交並取得一次獎勵',()=>{
+  const {game,room,host,student}=setup();
+  game.ask(room,'calc');const correct=chooseCorrect(room);const original=room.pending.expiresAt;
+  game.answer(room,host.id,correct);
+  assert.equal(room.phase,'answering');assert.equal(host.cash,900);
+  assert.ok(room.pending.expiresAt<=original);assert.ok(room.pending.expiresAt<=Date.now()+20000);
+  const state=game.publicState(room,student.id);
+  assert.equal(state.pending.actorSubmitted,true);assert.equal(state.pending.question.correctIndex,undefined);
+  assert.equal(state.pending.submitted,undefined);assert.equal(state.lastResult,null);
+  assert.throws(()=>game.answer(room,host.id,correct),GameError);
+  game.spectatorGuess(room,student.id,correct);
+  assert.equal(room.phase,'between');assert.equal(host.cash,945);assert.equal(student.cash,910);
+  assert.equal(student.spectatorCorrect,1);assert.equal(student.attempted,0);
+  assert.throws(()=>game.spectatorGuess(room,student.id,correct),GameError);assert.equal(student.cash,910);
+});
+test('共同作答逾時仍保留正式玩家已提交答案；離線者不拖延，機器人不領獎金',()=>{
+  const {game,room,host,student}=setup();
+  game.ask(room,'calc');game.answer(room,host.id,chooseCorrect(room));
+  room.pending.expiresAt=Date.now()-1;game.tick(()=>{});
+  assert.equal(host.correct,1);assert.equal(host.cash,945);assert.equal(student.cash,900);assert.equal(room.phase,'between');
+  game.ask(room,'calc');student.connected=false;game.answer(room,host.id,chooseCorrect(room));
+  assert.equal(room.phase,'between');
+  const g=new GameManager(),{room:rr,player:h}=g.newRoom('老師','capybara'),bot=g.addBot(rr,h.id);
+  g.start(rr,h.id);g.ask(rr,'calc');g.spectatorGuess(rr,bot.id,chooseCorrect(rr));g.answer(rr,h.id,chooseCorrect(rr));
+  assert.equal(rr.phase,'between');assert.equal(bot.cash,900);assert.equal(bot.spectatorCorrect,1);
+});
+test('共同作答不得延長原本截止時間，教師略過等待中題目亦免罰',()=>{
+  const {game,room,host,student}=setup();
+  game.ask(room,'scam');room.pending.expiresAt=Date.now()+5000;const original=room.pending.expiresAt;
+  game.answer(room,host.id,chooseWrong(room));assert.equal(room.pending.expiresAt,original);
+  game.nextTurn(room,host.id,true);assert.equal(host.cash,900);assert.equal(host.attempted,0);assert.equal(room.currentPlayerId,student.id);
 });
