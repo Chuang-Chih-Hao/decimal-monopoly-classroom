@@ -1078,3 +1078,11 @@
 .bridge-journey-road i{position:absolute;left:calc(100% - 28px);top:0;font-size:21px;font-style:normal;animation:bridge-travel 2.2s ease-in-out both}
 @keyframes bridge-travel{from{left:0}to{left:calc(100% - 28px)}}
 @media(prefers-reduced-motion:reduce){.bridge-journey-road i{animation:none}}
+
+/* v3.1.1：橋梁與擲骰動畫隔離，虛線／已開通實線均不得覆蓋骰面。 */
+.board{isolation:isolate}
+.board .bridge-map-link,.board .bridge-map-link.bridge-open{z-index:0;pointer-events:none}
+.board .board-center{z-index:2;isolation:isolate}
+.board .board-center .dice-stage{z-index:20}
+.board.roll-animation-active .bridge-map-link{visibility:hidden!important}
+.board:has(.dice-stage,.moving-pawn) .bridge-map-link{visibility:hidden!important}

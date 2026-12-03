@@ -9,7 +9,7 @@ async function run(){
     httpServer.listen(0,'127.0.0.1');await once(httpServer,'listening');
     const url='http://127.0.0.1:'+httpServer.address().port;
     browser=await chromium.launch({headless:true,args:['--no-sandbox']});
-    const desktop=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'});
+    const desktop=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'no-preference'});
     const mobile=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
     const teacher=await desktop.newPage(),student=await mobile.newPage();
     const errors=[];
@@ -56,7 +56,28 @@ async function run(){
     await verifyBoard(teacher,1440,900);await verifyBoard(student,390,844);
     const room=games.get(code);
     const originalRandom=Math.random;
-    try{Math.random=()=>0;await teacher.locator('#roll-btn').click();await teacher.locator('[data-choice]').first().waitFor();}
+    async function verifyRollBridge(open){
+      await Promise.all([teacher,student].map(async page=>{
+        const bridge=page.locator('.bridge-map-link');
+        await bridge.waitFor({state:'visible'});
+        assert.equal(await bridge.evaluate(el=>el.classList.contains('bridge-open')),open);
+        assert.equal(await bridge.evaluate(el=>getComputedStyle(el).zIndex),'0');
+      }));
+      const phases=[teacher,student].map(async page=>{
+        await page.locator('.dice-stage').waitFor({state:'visible'});
+        assert.equal(await page.locator('.bridge-map-link').evaluate(el=>getComputedStyle(el).visibility),'hidden','dice stage must hide bridge');
+        await page.locator('.moving-pawn').waitFor({state:'visible'});
+        assert.equal(await page.locator('.bridge-map-link').evaluate(el=>getComputedStyle(el).visibility),'hidden','moving pawn must hide bridge');
+        await page.locator('.moving-pawn').waitFor({state:'detached'});
+        await page.locator('.bridge-map-link').waitFor({state:'visible'});
+        assert.equal(await page.locator('.bridge-map-link').evaluate(el=>el.classList.contains('bridge-open')),open);
+        assert.equal(await page.locator('#board').evaluate(el=>el.classList.contains('roll-animation-active')),false);
+      });
+      // click concurrently with both observers; no reliance on fixed sleeps.
+      await Promise.all([teacher.locator('#roll-btn').click(),...phases]);
+      console.log('PASS '+(open?'open solid':'locked dashed')+' bridge hidden through dice and pawn movement, restored on both clients');
+    }
+    try{Math.random=()=>0;await verifyRollBridge(false);await teacher.locator('[data-choice]').first().waitFor();}
     finally{Math.random=originalRandom;}
     assert.equal(room.pending.type,'purchase');
     const correct=room.pending.question.correctIndex;
@@ -102,6 +123,11 @@ async function run(){
     await teacher.waitForFunction(()=>document.querySelector('#bridge-panel').textContent.includes('你已使用'));
     assert.equal(room.players[0].position,25);assert.equal(room.bridge.used.length,1);
     console.log('PASS browser cooperative bridge selection, estimate, shared progress and transfer');
+    // 已開通實線也必須遵循相同圖層規則。
+    room.phase='rolling';room.players[0].position=0;
+    for(const peer of io.sockets.sockets.values())peer.emit('state',games.publicState(room,peer.data.playerId));
+    await teacher.locator('#roll-btn').waitFor({state:'visible'});
+    try{Math.random=()=>0;await verifyRollBridge(true);}finally{Math.random=originalRandom;}
     assert.deepEqual(errors,[]);
     console.log('PASS no browser JavaScript errors');
   }finally{

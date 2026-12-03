@@ -1,7 +1,7 @@
 /* 速率富翁前端：所有資產、擲骰、判分都以伺服器狀態為準。 */
 (() => {
   'use strict';
-  const CLIENT_VERSION='3.1.0';
+  const CLIENT_VERSION='3.1.1';
   const socket=io({transports:['websocket','polling'],reconnection:true});
   const sound=window.DecimalMonopolyAudio;
   const playSound=(kind,detail)=>sound?.play(kind,detail);
@@ -768,6 +768,8 @@
     const board=$('board');
     for(const tileId of tileEffectTimers.keys())clearTileEffect(tileId);
     board.replaceChildren();board.style.zoom=String(mapZoom);
+    // 同步重建時也保留擲骰狀態；正常完成或強制換人後自動恢復橋梁。
+    board.classList.toggle('roll-animation-active',!!activeRollAnimation);
     if(state.board.length!==layout.COUNT)throw new Error('棋盤格數與版型不一致');
     state.board.forEach(tile=>{
       const {col,row}=layout.positionFor(tile.id),el=document.createElement('div');
@@ -796,7 +798,7 @@
     const description=last?`${esc(who?.name||'玩家')} 擲出 ${last.die} 點！`  :'32 格經典方格棋盤';
     center.innerHTML=`<div class="center-content"><div class="center-logo">🌴 💰 🎲</div><div class="center-title">速率富翁<br/>探險島</div><div class="center-desc">${description}<br/>買店面・算速率・雙人對戰</div><div class="center-turn" style="${colorStyle(current)}">${animalHtml(current?.animal||'🐾')} 現在輪到 ${esc(current?.name||'冒險家')}</div>${last?`<span class="dice-face" aria-label="${last.die} 點">${diceIcons[last.die]}</span>`:''}</div>`;
     board.appendChild(center);
-    if(state.bridge){const line=document.createElementNS('http://www.w3.org/2000/svg','svg');line.setAttribute('class','bridge-map-link'+(state.bridge.unlocked?' bridge-open':''));line.setAttribute('viewBox',`0 0 ${layout.WIDTH} ${layout.HEIGHT}`);line.setAttribute('aria-hidden','true');const coords=state.bridge.stations.map(id=>layout.positionFor(id)).map(p=>({x:(p.col+.5)*layout.CELL,y:(p.row+.5)*layout.CELL}));line.innerHTML=`<path d="M ${coords[0].x} ${coords[0].y} L ${coords[1].x} ${coords[1].y}"/>`;board.append(line);}
+    if(state.bridge){const line=document.createElementNS('http://www.w3.org/2000/svg','svg');line.setAttribute('class','bridge-map-link'+(state.bridge.unlocked?' bridge-open':''));line.setAttribute('viewBox',`0 0 ${layout.WIDTH} ${layout.HEIGHT}`);line.setAttribute('aria-hidden','true');const coords=state.bridge.stations.map(id=>layout.positionFor(id)).map(p=>({x:(p.col+.5)*layout.CELL,y:(p.row+.5)*layout.CELL}));line.innerHTML=`<path d="M ${coords[0].x} ${coords[0].y} L ${coords[1].x} ${coords[1].y}"/>`;board.prepend(line);}
     const focusKey=state.currentPlayerId;
     if(mapFocusKey!==focusKey){
       mapFocusKey=focusKey;
