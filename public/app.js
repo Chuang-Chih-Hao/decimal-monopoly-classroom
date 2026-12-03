@@ -261,6 +261,9 @@
       else rows.set(key,{...e});
     }
     const entries=[...rows.values()];
+    // 小螢幕分批顯示多人收支。
+    const capacity=Math.max(2,Math.min(6,Math.floor(((window.visualViewport?.height||window.innerHeight)*.82-86)/48)));
+    if(entries.length>capacity)economyQueue.unshift(entries.splice(capacity));
     const kinds=new Set(entries.map(e=>e.kind));
     const kind=kinds.size>1?'mixed':entries[0].kind;
     const title={gain:'金幣收入！',loss:'金幣支出！',purchase:'新房產入手！',mixed:'冒險資產變動！'}[kind];
@@ -556,7 +559,7 @@
     const availableWidth=boardWrapper.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-2;
     const viewportHeight=window.visualViewport?.height||window.innerHeight;
     const top=boardWrapper.getBoundingClientRect().top+window.scrollY;
-    const availableHeight=window.innerWidth>=900?Math.max(160,viewportHeight-top-18):Math.max(100,viewportHeight*.54);
+    const availableHeight=Math.max(1,Math.min(viewportHeight-top-18,window.innerWidth>=900?viewportHeight:viewportHeight*.54));
     return layout.fitScale(availableWidth,availableHeight);
   }
   function fitMapToDevice(){

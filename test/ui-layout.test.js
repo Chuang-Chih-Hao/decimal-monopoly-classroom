@@ -8,6 +8,7 @@ const layout=require('../public/board-layout');
 const palette=require('../public/player-colors');
 const index=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
 const app=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8');
+const css=fs.readFileSync(path.join(__dirname,'../public/style.css'),'utf8');
 
 test('32 格完整圍成 11×7 長方形外圈，四角、相鄰關係與起點正確',()=>{
   assert.equal(BOARD.length,layout.COUNT);
@@ -102,7 +103,7 @@ test('動物移動不使用旗子對話框，跳完恢復原本格子圖示',()=
   assert.ok(app.includes('moving-animal-sprite'));
   assert.ok(app.includes('sprite.classList.add(\'is-hopping\')'));
   assert.ok(app.includes('locate((roll.from+step)%state.board.length)'));
-  assert.ok(app.includes('activeRollAnimation=null;\n    renderBoard()'),'動畫結束後應繪製靜態動物');
+  assert.match(app,/activeRollAnimation=null;\s*(?:flushEconomyEffects\(\);\s*)?renderBoard\(\)/,'動畫結束後應繪製靜態動物');
   assert.match(style,/\.board \.moving-pawn\.moving-animal\s*\{/);
   assert.match(style,/@keyframes animal-hop/);
   assert.match(style,/background:transparent;box-shadow:none/);

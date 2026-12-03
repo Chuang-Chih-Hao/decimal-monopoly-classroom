@@ -23,3 +23,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run automated tests
         run: npm test
+      - name: Install Chromium for browser checks
+        run: npx playwright install chromium
+      - name: Verify responsive board and synchronized economy effects
+        run: npm run test:browser

@@ -1040,3 +1040,15 @@
 @keyframes economy-pop{from{transform:scale(.94);opacity:.2}to{transform:scale(1);opacity:1}}
 @media(max-height:550px){.economy-card{padding:7px}.economy-heading{margin-bottom:3px}.economy-heading>small{display:none}.economy-row{padding:3px 5px}.economy-rows{gap:2px}.economy-animal{font-size:18px}.economy-animal img{width:20px;height:20px}}
 @media(prefers-reduced-motion:reduce){.economy-aura,.economy-card{animation:none!important}.economy-particles{display:none}}
+
+.economy-overlay{z-index:10000}
+@media(max-height:550px) and (orientation:landscape){
+  .app:has(#playing-screen:not([hidden])) .app-header{padding:3px 0}
+  #game-screen:has(#playing-screen:not([hidden])) .game-topbar{margin:3px 0;padding:3px 8px}
+  #playing-screen .section-head{margin:0}
+  #playing-screen .section-head .overline{display:none}
+  #playing-screen .section-head h2{font-size:15px}
+  #playing-screen .game-clock-group{margin:0;gap:3px}
+  #playing-screen .round-chip,#playing-screen .session-clock{padding:4px 7px;font-size:11px}
+  #playing-screen .track-tools{margin:0}
+}
