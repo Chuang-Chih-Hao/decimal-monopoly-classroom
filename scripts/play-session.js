@@ -32,19 +32,28 @@ async function run(){
     while(host.state?.status==='playing'&&actions++<180){
       const s=host.state,a=clients.find(c=>c.id===s.currentPlayerId);assert.ok(a,'current actor exists');
       const phase=s.phase;counts[phase]=(counts[phase]||0)+1;
+      console.log('PLAY',actions,phase,'round',s.round,'actor',clients.indexOf(a),'question',s.pending?.question?.id||'-');
       if(s.lastRoll?.id)seenRolls.add(s.lastRoll.id);
       if(phase==='rolling')await click(a,'#roll-btn');
       else if(phase==='answering'){
-        const q=s.pending,bridge=q.type==='bridge';
-        const actorChoice=await a.page.locator('[data-choice]').first().waitFor({state:'visible'}).then(()=>a.page.locator('[data-choice]:not([disabled])').count());
-        if(bridge&&actorChoice){await click(a,'[data-choice]:not([disabled])');await until(()=>host.state?.pending?.bridge?.estimateReady||host.state?.phase!=='answering','bridge route');}
-        for(const c of clients.filter(c=>c!==a)){
-          if(host.state?.phase!=='answering')break;
-          const loc=c.page.locator('[data-spectator-choice]:not([disabled])');
-          await until(async()=>await loc.count()>0||host.state?.phase!=='answering'||c.state?.spectatorPoll?.myChoice!=null,'spectator prompt');
-          if(await loc.count())await loc.nth((actions+c.id.length)%await loc.count()).click();
+        const q=s.pending,bridge=q.type==='bridge',pollId=s.spectatorPoll.id;
+        const still=()=>host.state?.phase==='answering'&&host.state.spectatorPoll?.id===pollId;
+        const actorReady=a.page.locator('#question-panel:not([hidden]) [data-choice]:not([disabled])');
+        if(bridge&&!s.pending.actorSubmitted){
+          await click(a,'#question-panel:not([hidden]) [data-choice]:not([disabled])');
+          await until(()=>!still()||host.state.pending?.bridge?.estimateReady,'bridge route');
         }
-        if(!bridge&&actorChoice&&host.state?.phase==='answering')await click(a,'[data-choice]:not([disabled])');
+        for(const c of clients.filter(c=>c!==a)){
+          if(!still())break;
+          const loc=c.page.locator('#question-panel:not([hidden]) [data-spectator-choice]:not([disabled])');
+          await until(async()=>!still()||(c.state?.spectatorPoll?.id===pollId&&c.state.spectatorPoll.myChoice!=null)||await loc.count()>0,'spectator prompt');
+          if(still()&&await loc.count())await loc.nth((actions+clients.indexOf(c))%await loc.count()).click();
+          await until(()=>!still()||(c.state?.spectatorPoll?.id===pollId&&c.state.spectatorPoll.myChoice!=null),'spectator submission');
+        }
+        if(!bridge&&still()&&!host.state.pending.actorSubmitted){
+          await actorReady.first().click({timeout:10000});
+        }
+        await until(()=>!still(),'question fully settled');
       }else if(phase==='buying')await click(a,'#buy-yes:not([disabled])');
       else if(phase==='card-draw')await click(a,'#draw-card-btn');
       else if(phase==='story')await click(a,'[data-story-choice]');
@@ -57,7 +66,8 @@ async function run(){
       }else if(phase==='between')await click(a,'#next-btn');
       else throw Error('Unknown phase '+phase);
       const key=x=>JSON.stringify([x.status,x.phase,x.currentPlayerId,x.round,x.pending?.question?.id,x.pending?.actorSubmitted,x.spectatorPoll?.submitted,x.duel?.round,x.duel?.ready,x.lastResult?.at,x.lastRoll?.id]);
-      await until(()=>key(host.state)!==key(s),'state transition '+phase);
+      if(phase==='duel')await until(()=>host.state?.phase!=='duel'||host.state.duel?.round!==s.duel.round,'duel fully settled');
+      else if(phase!=='answering')await until(()=>key(host.state)!==key(s),'state transition '+phase);
     }
     assert.equal(host.state.status,'finished');assert.ok(seenRolls.size>=4||host.state.finishReason==='bankrupt','at least four genuine dice rolls unless valid bankruptcy');assert.ok(counts.answering,'at least one genuine question');
     await Promise.all(clients.map(c=>c.page.locator('#end-screen').waitFor({state:'visible'})));
