@@ -3,9 +3,10 @@
 const STATIONS=Object.freeze([6,25]);
 const CASES=[];
 for(let i=0;i<24;i++){
-  const bikeKm=3+i%6,busKm=4+2*(i%4),bikeMinutes=bikeKm*5,rideMinutes=busKm*2.5;
-  let wait=[5,10,15,20,25,30][Math.floor(i/4)];
-  if(bikeMinutes===rideMinutes+wait)wait+=5;
+  const bikeKm=6+i%5,busKm=4+2*(Math.floor(i/5)%3),bikeMinutes=bikeKm*5,rideMinutes=busKm*2.5;
+  // 12 組單車先到、12 組公車先到；所有題目均不平手且候車時間為正。
+  const gap=5+5*(Math.floor(i/10)%2);
+  const wait=bikeMinutes-rideMinutes+(i%2===0?gap:-Math.min(gap,bikeMinutes-rideMinutes-5));
   const routes=[{name:'單車',icon:'🚲',distance:bikeKm,speed:12,wait:0,minutes:bikeMinutes},{name:'公車',icon:'🚌',distance:busKm,speed:24,wait,minutes:rideMinutes+wait}];
   const correctIndex=routes[0].minutes<routes[1].minutes?0:1;
   const rows=routes.map(r=>r.name+'：'+r.distance+' 公里／'+r.speed+' 公里/時，等待 '+r.wait+' 分鐘');

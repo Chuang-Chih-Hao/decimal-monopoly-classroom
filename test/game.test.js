@@ -1414,5 +1414,6 @@ test('v3.1.0 略過、逾時、觀戰答錯不虛增橋面，機器人不貢獻'
 });
 test('v3.1.0 24組路線計算及估時選項正確、無平手、無重複選項',()=>{
   const {CASES,estimate}=require('../bridge');assert.equal(CASES.length,24);
+  assert.equal(CASES.filter(q=>q.answer==='單車').length,12);assert.equal(CASES.filter(q=>q.answer==='公車').length,12);assert.equal(new Set(CASES.map(q=>q.text)).size,24);
   for(const q of CASES){assert.notEqual(q.routes[0].minutes,q.routes[1].minutes);for(const [i,r] of q.routes.entries()){assert.equal(r.minutes,r.distance/r.speed*60+r.wait);const e=estimate(q,i);assert.equal(new Set(e.options).size,4);assert.equal(e.options[e.correctIndex],r.minutes+' 分鐘');}}
 });

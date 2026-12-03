@@ -91,6 +91,7 @@ async function run(){
     try{Math.random=()=>0;await teacher.locator('#roll-btn').click();await teacher.locator('[data-choice]').first().waitFor();}finally{Math.random=originalRandom;}
     assert.equal(room.pending.type,'bridge');
     await teacher.locator('[data-choice="'+room.pending.question.correctIndex+'"]').click();
+    await Promise.all([teacher.locator('.bridge-journey').waitFor(),student.locator('.bridge-journey').waitFor()]);
     await student.locator('[data-spectator-choice]').first().waitFor();
     await student.locator('[data-spectator-choice="'+room.pending.estimate.correctIndex+'"]').click();
     await teacher.waitForFunction(()=>document.querySelector('#bridge-panel').textContent.includes('2 / 3'));
