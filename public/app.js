@@ -60,6 +60,7 @@
   let mapZoom=1;
   let mapZoomInitialized=false;
   let mapFocusKey=null;
+  let boardRenderKey=null,inspectedTile=null;
   let state=null,me=null;
   let toastTimer;
   let spotlightTimer;
@@ -285,7 +286,7 @@
     seenCardId=null;queuedCardReveal=null;clearTimeout(cardRevealTimer);
     if($('map-card-reveal'))$('map-card-reveal').hidden=true;
     window.CircleScratchpad?.sync(null);
-    seenRollId=null;seenLogId=null;seenDuelResultId=null;seenAchievementId=null;mapFocusKey=null;mapZoom=1;mapZoomInitialized=false;reflectionDirty=false;
+    seenRollId=null;seenLogId=null;seenDuelResultId=null;seenAchievementId=null;mapFocusKey=null;boardRenderKey=null;inspectedTile=null;mapZoom=1;mapZoomInitialized=false;reflectionDirty=false;
     $('event-spotlight').hidden=true;
     tokenData=null;me=null;state=null;
     try{localStorage.removeItem('decimal-monopoly-session');}catch{}
@@ -298,7 +299,7 @@
     seenCardId=next.lastCard?.id||null;queuedCardReveal=null;clearTimeout(cardRevealTimer);
     if($('map-card-reveal'))$('map-card-reveal').hidden=true;
     window.CircleScratchpad?.sync(null);
-    state=next;mapFocusKey=null;mapZoomInitialized=false;reflectionDirty=false;
+    state=next;mapFocusKey=null;boardRenderKey=null;inspectedTile=null;mapZoomInitialized=false;reflectionDirty=false;
     seenRollId=next.lastRoll?.id??null;
     seenDuelResultId=next.lastDuel?.id??null;
     seenLogId=next.log?.[0]?.id??null;
@@ -723,7 +724,7 @@
     $('lobby-screen').hidden=state.status!=='lobby';
     $('playing-screen').hidden=state.status!=='playing';
     $('end-screen').hidden=state.status!=='finished';
-    if(state.status==='lobby'){mapZoomInitialized=false;renderLobby();}
+    if(state.status==='lobby'){mapZoomInitialized=false;boardRenderKey=null;mapFocusKey=null;inspectedTile=null;renderLobby();}
     if(state.status==='playing')renderPlaying();
     if(state.status==='finished')renderEnd();
   }
@@ -764,8 +765,11 @@
     }
   }
   // 30 格固定為 10 × 7 的傳統大富翁方格外圈；不變更伺服器的格子編號。
+  function boardVisualKey(){
+    return JSON.stringify([state.code,state.currentPlayerId,state.lastRoll?.id,state.bridge?.unlocked,activeRollAnimation?.id,state.properties,state.players.map(p=>[p.id,p.name,p.animal,p.position])]);
+  }
   function renderBoard(){
-    const board=$('board');
+    const board=$('board');boardRenderKey=boardVisualKey();
     for(const tileId of tileEffectTimers.keys())clearTileEffect(tileId);
     board.replaceChildren();board.style.zoom=String(mapZoom);
     // 同步重建時也保留擲骰狀態；正常完成或強制換人後自動恢復橋梁。
@@ -779,6 +783,7 @@
       const flavor=tileFlavorSpec(tile);
       el.className=`tile ${tile.type}${['discount','compare','calc','scam','boss'].includes(tile.type)?' geometry-learning-tile':''}${tile.group?' group-'+tile.group:''} tile-theme-${flavor.theme||'event'}${pawns.length?' active-tile':''}${owner?' owned':''}${currentPos===tile.id?' current-turn-tile':''}${[0,10,16,26].includes(tile.id)?' board-corner':''}`;
       el.dataset.tileId=String(tile.id);
+      if(inspectedTile===tile.id)el.classList.add('tile-inspected');
       if(state.bridge?.stations.includes(tile.id))el.classList.add('bridge-station',...(state.bridge.unlocked?['bridge-open']:[]));
       el.dataset.tileTheme=flavor.theme||'event';
       el.style.left=`${(col+.5)*layout.CELL}px`;
@@ -815,6 +820,7 @@
   function focusMapTile(id,behavior='auto'){
     const tile=state?.board?.[id],board=$('board');
     if(!tile||!board)return;
+    inspectedTile=id;
     board.querySelectorAll('.tile-inspected').forEach(el=>el.classList.remove('tile-inspected'));
     board.querySelector(`[data-tile-id="${id}"]`)?.classList.add('tile-inspected');
     const owner=state.players.find(p=>p.id===state.properties[id]);
@@ -977,7 +983,7 @@
     $('current-player').innerHTML=current
       ?`<div class="current-identity" style="${colorStyle(current)}"><div class="active-animal">${animalHtml(current.animal)}</div><div><div class="active-name">${esc(current.name)}${isMyTurn()?' ✨':''}</div><div class="active-sub"><span class="person-color-dot"></span>${colorFor(current).name}棋子 · 現金 ${money(current.cash)} · ${current.properties.length} 處房產</div></div></div>`:'';
     fitMapToDevice();
-    if(!activeRollAnimation?.started)renderBoard();
+    if(!activeRollAnimation?.started&&boardRenderKey!==boardVisualKey())renderBoard();
     renderTurnActions();renderQuestion();renderDuel();renderResult();renderMyAssets();renderAchievements();renderScoreboard();renderLog();
     syncQuestionPanelPosition();
     window.CircleScratchpad?.sync(state.phase==='answering'&&state.pending?.question?.id

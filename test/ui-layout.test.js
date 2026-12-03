@@ -803,3 +803,8 @@ test('v3.1.2 在線擲骰倒數、觀戰個別解析及斷線操作回復',()=>{
   assert.ok(app.includes('personal&&!poll.estimate?poll.myChoice:null'));
   assert.ok(app.includes('我的估時題'));assert.ok(app.includes('if(done)done(false);return;'));
 });
+
+test('v3.1.2 計時及觀戰廣播不重繪棋盤，保留使用者格子高亮',()=>{
+  assert.ok(app.includes('boardRenderKey!==boardVisualKey()'));
+  assert.ok(app.includes("if(inspectedTile===tile.id)el.classList.add('tile-inspected')"));
+});

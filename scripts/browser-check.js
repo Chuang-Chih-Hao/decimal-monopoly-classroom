@@ -56,12 +56,16 @@ async function run(){
     await verifyBoard(teacher,1440,900);await verifyBoard(student,390,844);
     const room=games.get(code);
     const originalRandom=Math.random;
+    // 一次與棋盤無關的伺服器廣播不得重建格子 DOM。
+    await teacher.evaluate(()=>{window.__stableTile=document.querySelector('[data-tile-id="0"]');});
+    for(const peer of io.sockets.sockets.values())peer.emit('state',games.publicState(room,peer.data.playerId));
+    await teacher.waitForTimeout(200);
+    assert.equal(await teacher.evaluate(()=>window.__stableTile===document.querySelector('[data-tile-id="0"]')),true);
+    console.log('PASS board DOM stable across unchanged state broadcast');
     async function verifyRollBridge(open){
       await Promise.all([teacher,student].map(async page=>{
         const bridge=page.locator('.bridge-map-link');
-        await bridge.waitFor({state:'visible'});
-        assert.equal(await bridge.evaluate(el=>el.classList.contains('bridge-open')),open);
-        assert.equal(await bridge.evaluate(el=>getComputedStyle(el).zIndex),'0');
+        await page.waitForFunction(expected=>{const el=document.querySelector('.bridge-map-link');return el&&el.isConnected&&getComputedStyle(el).visibility==='visible'&&getComputedStyle(el).zIndex==='0'&&el.classList.contains('bridge-open')===expected;},open);
       }));
       // Capture even very short reduced-motion phases at the DOM mutation boundary.
       await Promise.all([teacher,student].map(page=>page.evaluate(()=>{
