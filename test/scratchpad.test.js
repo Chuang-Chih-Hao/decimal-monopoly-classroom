@@ -2,11 +2,12 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {SimpleCalculator}=require('../public/scratchpad.js');
-test('v3.0.0 計算紙支援小數、四則運算與 60 換算捷徑',()=>{
+test('v4.0.0 計算紙支援小數、四則運算與 00 數字鍵',()=>{
   const calc=new SimpleCalculator();
   assert.equal(calc.display,'0');
-  for(const key of ['1','2','.','5','×','60','='])calc.press(key);
+  for(const key of ['1','2','.','5','×','6','0','='])calc.press(key);
   assert.equal(calc.display,'750');
+  calc.press('AC');calc.press('2');calc.press('00');assert.equal(calc.display,'200');
   calc.press('AC');
   for(const key of ['9','−','4','='])calc.press(key);
   assert.equal(calc.display,'5');
