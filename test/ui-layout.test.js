@@ -183,9 +183,9 @@ test('前端為地圖格子加入主題風格與專屬到格動畫',()=>{
 });
 
 // 上線前核對：保留原有的格子事件類型與號碼徽章絕對定位。
-test('專屬動畫不應把第 25 格南岸轉乘站當成休息站，也不覆蓋格子定位',()=>{
+test('專屬動畫不應把第 25 格南岸材料站當成休息站，也不覆蓋格子定位',()=>{
   const style=fs.readFileSync(path.join(__dirname,'../public/style.css'),'utf8');
-  assert.match(app,/25:\{theme:'compare',badge:'南岸轉乘站'/);
+  assert.match(app,/25:\{theme:'compare',badge:'南岸材料站'/);
   assert.doesNotMatch(app,/25:\{theme:'rest'/);
   assert.match(style,/\.board \.tile>\.tile-icon,\.board \.tile>\.tile-name,\.board \.tile>\.tile-price/);
   assert.doesNotMatch(style,/\.board \.tile>\*:not\(\.tile-ambient\)/);
@@ -582,7 +582,7 @@ test('v1.8.3 其他長事件也不截斷，且標題與訊息有獨立一致的�
   assert.match(css,/\.event-spotlight \.spotlight-copy \.spotlight-detail\s*\{[^}]*font-size:/);
   assert.match(css,/\.spotlight-detail\s*\{[^}]*overflow-wrap:anywhere/);
   assert.match(css,/@media\(max-width:640px\)\{[^}]*\.event-spotlight \.spotlight-copy \.spotlight-title/);
-  assert.ok(index.includes('/app.js?v=3.1.2'));
+  assert.ok(index.includes('/app.js?v=4.0.0'));
 });
 
 
@@ -634,11 +634,11 @@ test('v1.9.0 歷史回饋只有持房主金鑰者可讀，能搜尋、備份、�
 });
 
 test('v3.0.0 速率主題同步替換首頁、圖案和學習標籤',()=>{
-  assert.ok(index.includes('速率富翁'));
-  assert.ok(index.includes('速率 × 距離 × 時間'));
-  assert.ok(index.includes('⏱️ 單位換算'));
+  assert.ok(index.includes('數量富翁'));
+  assert.ok(index.includes('第八單元 數量關係'));
+  assert.ok(index.includes('⚖️ 和差積商不變'));
   assert.doesNotMatch(index,/圓周長|圓面積|圓周率|3\.14/);
-  for(const title of ['交通購地考驗','速率挑戰','單位換算站','快慢比較','公式陷阱'])
+  for(const title of ['商店購地考驗','規律挑戰','不變量工坊','搭配挑戰','觀念陷阱'])
     assert.ok(app.includes(title),title);
 });
 test('v3.0.0 路線、比較、行程、換算、觀念五種附圖在題目與解題解析使用',()=>{
@@ -646,7 +646,7 @@ test('v3.0.0 路線、比較、行程、換算、觀念五種附圖在題目與�
   const end=app.indexOf('  function renderQuestion(){',start);
   assert.ok(start>0&&end>start);
   const diagram=app.slice(start,end);
-  for(const shape of ['route','compare','journey','conversion','concept'])
+  for(const shape of ['invariant','choices','pattern','concept'])
     assert.ok(diagram.includes("'"+shape+"'"),shape);
   assert.ok(app.includes('renderSpeedDiagram(p.question.diagram)'));
   assert.ok(app.includes('renderSpeedDiagram(r.questionDiagram)'));
@@ -661,12 +661,12 @@ test('v3.0.0 速率附圖只顯示已知數值、不額外算出未知值',()=>{
   const builder=new Function('esc',app.slice(start,end)+'\nreturn renderSpeedDiagram;')(
     text=>String(text).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
   );
-  const html=builder({shape:'route',icon:'🚲',rows:['速率：12 公里/時','時間：0.5 小時','距離：？']});
-  assert.ok(html.includes('速率：12 公里/時'));
-  assert.ok(html.includes('距離：？'));
-  assert.ok(!html.includes('6 公里'));
+  const html=builder({shape:'invariant',rows:['甲箱：12 顆','乙箱：5 顆','總數：？']});
+  assert.ok(html.includes('甲箱：12 顆'));
+  assert.ok(html.includes('總數：？'));
+  assert.ok(!html.includes('17 顆'));
   assert.equal(builder({shape:'unknown',rows:['test']}),'');
-  assert.ok(builder({shape:'compare',rows:['甲：5 公里/時','乙：100 公尺/分']}).includes('甲：5 公里/時'));
+  assert.ok(builder({shape:'choices',rows:['甲：5 種上衣','乙：3 種褲子']}).includes('甲：5 種上衣'));
 });
 
 test('v2.1.0 監獄操作已綁定伺服器 jailDecision，避免按鍵只有畫面沒效果',()=>{
@@ -707,7 +707,7 @@ test('v2.2.0 答題時可開啟個人計算紙，題目在上方，畫布和簡�
     'scratchpad-canvas','scratchpad-calculator','scratchpad-undo','scratchpad-clear','scratchpad-calc-display'])
     assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
   assert.ok(html.indexOf('scratchpad-question-box')<html.indexOf('scratchpad-canvas'));
-  assert.ok(html.includes('/scratchpad.js?v=3.1.2'));
+  assert.ok(html.includes('/scratchpad.js?v=4.0.0'));
   assert.ok(app.includes('id="scratchpad-open"'));
   assert.ok(app.includes('window.CircleScratchpad?.open'));
   assert.ok(app.includes('window.CircleScratchpad?.sync'));
@@ -798,13 +798,13 @@ test('v3.1.1 橋梁底層與擲骰期間隱藏，重建棋盤自動恢復',()=>{
   assert.match(css,/\.board \.bridge-map-link,\.board \.bridge-map-link\.bridge-open\{z-index:0/);
 });
 
-test('v3.1.2 在線擲骰倒數、觀戰個別解析及斷線操作回復',()=>{
+test('v4.0.0 在線擲骰倒數、觀戰個別解析及斷線操作回復',()=>{
   assert.ok(app.includes('idle-roll-timer'));assert.ok(app.includes('state.idleRollExpiresAt'));
   assert.ok(app.includes('personal&&!poll.estimate?poll.myChoice:null'));
-  assert.ok(app.includes('我的估時題'));assert.ok(app.includes('if(done)done(false);return;'));
+  assert.ok(app.includes('我的搭配題'));assert.ok(app.includes('if(done)done(false);return;'));
 });
 
-test('v3.1.2 計時及觀戰廣播不重繪棋盤，保留使用者格子高亮',()=>{
+test('v4.0.0 計時及觀戰廣播不重繪棋盤，保留使用者格子高亮',()=>{
   assert.ok(app.includes('boardRenderKey!==boardVisualKey()'));
   assert.ok(app.includes("if(inspectedTile===tile.id)el.classList.add('tile-inspected')"));
 });

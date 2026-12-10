@@ -24,38 +24,38 @@ const OFFLINE_ROLL_SECONDS=20; // 給暫時斷線的真人重連時間，不代�
 const BOT_ACCURACY = 0.65; // 機器人不保證每題答對
 const BOT_STEP_DELAY_MS = 1200; // 定期 tick 觸發，保留演出節奏
 const ACHIEVEMENTS = Object.freeze([
-  {id:'first_answer',icon:'🌟',title:'速率新星',description:'正式答對第 1 道數學題'},
+  {id:'first_answer',icon:'🌟',title:'數量新星',description:'正式答對第 1 道數學題'},
   {id:'three_correct',icon:'🧮',title:'計算達人',description:'正式累積答對 3 道數學題'},
-  {id:'speed_master',icon:'🚲',title:'速率高手',description:'正式答對 2 題速率計算'},
-  {id:'conversion_master',icon:'⏱️',title:'換算達人',description:'正式答對 2 題單位換算'},
+  {id:'speed_master',icon:'🚲',title:'規律高手',description:'正式答對 2 題規律性問題'},
+  {id:'conversion_master',icon:'⏱️',title:'不變量達人',description:'正式答對 2 題不變量問題'},
   {id:'first_property',icon:'🏠',title:'店面新星',description:'成功購買第一間店面'},
   {id:'three_properties',icon:'🏘️',title:'島嶼經營家',description:'累積擁有 3 間店面'},
   {id:'spectator_star',icon:'👀',title:'觀戰智多星',description:'觀戰猜題累積猜對 3 題'},
   {id:'story_brave',icon:'🔮',title:'抽牌冒險家',description:'抽過一張機會或命運牌'}
 ]);
-const STORY_DESCRIPTIONS = Object.freeze({"單車補給":"冒險家遇到「單車補給」，選擇方案後用速率、距離和時間完成任務。","公車旅行":"冒險家遇到「公車旅行」，選擇方案後用速率、距離和時間完成任務。","跑步挑戰":"冒險家遇到「跑步挑戰」，選擇方案後用速率、距離和時間完成任務。","送貨任務":"冒險家遇到「送貨任務」，選擇方案後用速率、距離和時間完成任務。","列車時刻":"冒險家遇到「列車時刻」，選擇方案後用速率、距離和時間完成任務。","道路維修":"冒險家遇到「道路維修」，選擇方案後用速率、距離和時間完成任務。","步行探險":"冒險家遇到「步行探險」，選擇方案後用速率、距離和時間完成任務。","迷路的指南針":"冒險家遇到「迷路的指南針」，選擇方案後用速率、距離和時間完成任務。","旅途尋寶":"冒險家遇到「旅途尋寶」，選擇方案後用速率、距離和時間完成任務。","接駁挑戰":"冒險家遇到「接駁挑戰」，選擇方案後用速率、距離和時間完成任務。"});
+const STORY_DESCRIPTIONS = Object.freeze({"橋板補給":"冒險家遇到「橋板補給」，選擇方案後用數量關係完成任務。","材料採購":"冒險家遇到「材料採購」，選擇方案後用數量關係完成任務。","圖形拼接":"冒險家遇到「圖形拼接」，選擇方案後用數量關係完成任務。","送貨任務":"冒險家遇到「送貨任務」，選擇方案後用數量關係完成任務。","搭配訂單":"冒險家遇到「搭配訂單」，選擇方案後用數量關係完成任務。","道路維修":"冒險家遇到「道路維修」，選擇方案後用數量關係完成任務。","規律探險":"冒險家遇到「規律探險」，選擇方案後用數量關係完成任務。","失落的材料箱":"冒險家遇到「失落的材料箱」，選擇方案後用數量關係完成任務。","圖形尋寶":"冒險家遇到「圖形尋寶」，選擇方案後用數量關係完成任務。","材料搭配":"冒險家遇到「材料搭配」，選擇方案後用數量關係完成任務。"});
 const ROOM_TTL_MS = 8 * 60 * 60 * 1000;
 const OLD_EVENT_CARDS = {
   chance: [
-    {title:'單車補給',detail:'答對速率題獲得 $60 維修獎勵！',success:60,fail:0},
-    {title:'公車旅行',detail:'答對距離題可獲得 $75 材料獎金！',success:75,fail:-20},
-    {title:'跑步挑戰',detail:'答對速率題可獲得 $50！',success:50,fail:0},
-    {title:'送貨任務',detail:'答對時間題獲得 $70！',success:70,fail:-30},
-    {title:'列車時刻',detail:'答對公式應用題可獲得 $45！',success:45,fail:0}
+    {title:'橋板補給',detail:'答對數量關係題獲得 $60 維修獎勵！',success:60,fail:0},
+    {title:'材料採購',detail:'答對搭配題可獲得 $75 材料獎金！',success:75,fail:-20},
+    {title:'圖形拼接',detail:'答對數量關係題可獲得 $50！',success:50,fail:0},
+    {title:'送貨任務',detail:'答對規律題獲得 $70！',success:70,fail:-30},
+    {title:'搭配訂單',detail:'答對公式應用題可獲得 $45！',success:45,fail:0}
   ],
   fate: [
     {title:'道路維修',detail:'答對得 $30 維修補助，未答對損失 $80。',success:30,fail:-80},
-    {title:'步行探險',detail:'答對單位換算題獲得 $55；未答對支付 $40。',success:55,fail:-40},
-    {title:'迷路的指南針',detail:'答對只需付 $20 搜尋費，未答對需付 $90。',success:-20,fail:-90},
-    {title:'旅途尋寶',detail:'答對獲得 $50；未答對金額不變。',success:50,fail:0},
-    {title:'接駁挑戰',detail:'答對速率題得 $35，未答對付 $50 裝備費。',success:35,fail:-50}
+    {title:'規律探險',detail:'答對不變量題獲得 $55；未答對支付 $40。',success:55,fail:-40},
+    {title:'失落的材料箱',detail:'答對只需付 $20 搜尋費，未答對需付 $90。',success:-20,fail:-90},
+    {title:'圖形尋寶',detail:'答對獲得 $50；未答對金額不變。',success:50,fail:0},
+    {title:'材料搭配',detail:'答對數量關係題得 $35，未答對付 $50 裝備費。',success:35,fail:-50}
   ]
 };
 const CARD_DECKS=Object.freeze({
   chance:[
     {id:'treasure',icon:'🎁',title:'撿到寶箱',detail:'立即獲得 $90 的金幣！',effect:'gain',amount:90},
     {id:'steal',icon:'🦊',title:'攔截金幣',detail:'從隨機其他玩家取得最多 $60。',effect:'steal',amount:60},
-    {id:'quiz',icon:'📏',title:'速率快問快答',detail:'答對拿 $85，未答對不扣錢。',effect:'quiz',success:85,fail:0},
+    {id:'quiz',icon:'📏',title:'數量快問快答',detail:'答對拿 $85，未答對不扣錢。',effect:'quiz',success:85,fail:0},
     {id:'prize',icon:'🍀',title:'幸運園遊會',detail:'收到 $45 禮物金。',effect:'gain',amount:45},
     {id:'locked-chest',icon:'🔐',title:'寶箱密碼',detail:'答對寶箱題得 $100，答錯也有 $10。',effect:'quiz',quizKind:'chest',success:100,fail:10},
     {id:'friends',icon:'💌',title:'朋友的補給',detail:'收到 $35 補給金。',effect:'gain',amount:35},
@@ -63,21 +63,21 @@ const CARD_DECKS=Object.freeze({
     {id:'class-festival',icon:'🎪',title:'園遊會人氣王',detail:'其他冒險家各送你最多 $15。',effect:'collect-all',amount:15},
     {id:'rent-pass',icon:'🛡️',title:'租金保護券',detail:'獲得一次免費經過他人房產的機會。',effect:'rent-shield'},
     {id:'kindness',icon:'🤝',title:'溫暖分享日',detail:'送給每位其他冒險家最多 $10。',effect:'give-all',amount:10},
-    {id:'formula-challenge',icon:'📚',title:'速率特訓獎',detail:'答對速率題得 $110，答錯不扣錢。',effect:'quiz',quizKind:'calc',success:110,fail:0},
+    {id:'formula-challenge',icon:'📚',title:'數量特訓獎',detail:'答對數量關係題得 $110，答錯不扣錢。',effect:'quiz',quizKind:'calc',success:110,fail:0},
     {id:'rainbow-treasure',icon:'🌈',title:'彩虹寶藏',detail:'找到稀有彩虹寶箱，獲得 $140。',effect:'gain',amount:140}
   ],
   fate:[
     {id:'pickpocket',icon:'🥷',title:'小偷來襲',detail:'隨機一人取走你最多 $50。',effect:'lose-to',amount:50},
     {id:'fine',icon:'🧾',title:'違規停車',detail:'繳交 $40 的冒險罰款。',effect:'lose',amount:40},
-    {id:'quiz',icon:'🔮',title:'命運行程考驗',detail:'答對得 $90，未答對付 $50。',effect:'quiz',success:90,fail:-50},
+    {id:'quiz',icon:'🔮',title:'命運組合考驗',detail:'答對得 $90，未答對付 $50。',effect:'quiz',success:90,fail:-50},
     {id:'lost-map',icon:'🗺️',title:'地圖不見了',detail:'補買地圖花 $25。',effect:'lose',amount:25},
     {id:'chest',icon:'💎',title:'地下寶箱',detail:'發現藏寶，立刻獲得 $75！',effect:'gain',amount:75},
-    {id:'rescue',icon:'🛟',title:'交通救援',detail:'答對得 $65，未答對付 $25。',effect:'quiz',quizKind:'rescue',success:65,fail:-25},
+    {id:'rescue',icon:'🛟',title:'商店救援',detail:'答對得 $65，未答對付 $25。',effect:'quiz',quizKind:'rescue',success:65,fail:-25},
     {id:'rainstorm',icon:'🌧️',title:'暴雨修理費',detail:'店面招牌被吹歪，付 $60 維修。',effect:'lose',amount:60},
     {id:'neighbors',icon:'🎂',title:'生日小禮物',detail:'每位其他玩家送你最多 $10 祝福金。',effect:'collect-all',amount:10},
     {id:'donation',icon:'🎗️',title:'公益捐款',detail:'捐出每位其他玩家最多 $20 的零用錢。',effect:'give-all',amount:20},
     {id:'missed-train',icon:'🚉',title:'錯過冒險列車',detail:'下一回合暫停行動一次。',effect:'skip-turn'},
-    {id:'geometry-rescue',icon:'🧠',title:'行程迷宮',detail:'答對多段行程題得 $105，答錯付 $40。',effect:'quiz',quizKind:'boss',success:105,fail:-40},
+    {id:'geometry-rescue',icon:'🧠',title:'規律迷宮',detail:'答對規律性題得 $105，答錯付 $40。',effect:'quiz',quizKind:'boss',success:105,fail:-40},
     {id:'safety-net',icon:'🧥',title:'守護護身符',detail:'本回合獲得一張租金保護券。',effect:'rent-shield'}
   ]
 });
@@ -195,8 +195,8 @@ class GameManager {
     const animal=ANIMALS.find(a=>!room.players.some(p=>p.animal===a));
     if(!animal)throw new GameError('目前沒有可用的動物棋子。');
     let index=1;
-    while(room.players.some(p=>p.name===`速率機器人${index}`))index++;
-    const bot=this.makePlayer(`速率機器人${index}`,animal,false,true);
+    while(room.players.some(p=>p.name===`數量機器人${index}`))index++;
+    const bot=this.makePlayer(`數量機器人${index}`,animal,false,true);
     room.players.push(bot);
     message(room,`🤖 房主新增了 ${bot.name}，由伺服器自動擲骰與解題。`);
     return bot;
@@ -352,8 +352,8 @@ class GameManager {
     if(player.correct>=1)this.unlockAchievement(room,player,'first_answer');
     if(player.correct>=3)this.unlockAchievement(room,player,'three_correct');
     const countSkill=skill=>player.answerHistory.filter(x=>x.result==='correct'&&x.skill===skill).length;
-    if(countSkill('speed')>=2)this.unlockAchievement(room,player,'speed_master');
-    if(countSkill('conversion')>=2)this.unlockAchievement(room,player,'conversion_master');
+    if(countSkill('pattern')>=2)this.unlockAchievement(room,player,'speed_master');
+    if(['sum','difference','product','quotient'].reduce((n,k)=>n+countSkill(k),0)>=2)this.unlockAchievement(room,player,'conversion_master');
     if(player.properties.length>=1)this.unlockAchievement(room,player,'first_property');
     if(player.properties.length>=3)this.unlockAchievement(room,player,'three_properties');
     if(player.spectatorCorrect>=3)this.unlockAchievement(room,player,'spectator_star');
@@ -381,7 +381,7 @@ class GameManager {
     const player=room.players.find(p=>p.id===playerId);
     if(!player||player.id===room.currentPlayerId)throw new GameError('當回合玩家請使用正式答題區。');
     const question=room.pending.type==='bridge'?room.pending.estimate:room.pending.question;
-    if(!question)throw new GameError('請等待當回合玩家選路後再估時。');
+    if(!question)throw new GameError('請等待當回合玩家選方案後再計算搭配。');
     if(!Number.isInteger(choice)||choice<0||choice>=question.options.length)throw new GameError('請選擇有效選項。');
     if(Date.now()>room.pending.expiresAt)throw new GameError('這一題已經結束猜題。');
     if(Object.hasOwn(room.poll.choices,playerId))throw new GameError('本題已猜過，不能更改。');
@@ -457,7 +457,7 @@ class GameManager {
     // Boss 連續題保留上一題已揭曉的觀戰解析，直到本題結算。
     if(!room.lastResult)room.lastPoll=null;
     room.phase='answering';
-    message(room, `📖 ${room.players.find(p=>p.id===room.currentPlayerId)?.name} 遇到「${opts.label || BOARD[room.players.find(p=>p.id===room.currentPlayerId).position].name}」：請回答速率應用題！`);
+    message(room, `📖 ${room.players.find(p=>p.id===room.currentPlayerId)?.name} 遇到「${opts.label || BOARD[room.players.find(p=>p.id===room.currentPlayerId).position].name}」：請回答數量關係題！`);
   }
 
   useBridge(room,playerId){
@@ -493,7 +493,7 @@ class GameManager {
   land(room,player,tile) {
     if(this.checkBankruptcy(room))return;
     const type=tile.type;
-    if(STATIONS.includes(tile.id)){this.ask(room,'bridge',{}, {label:'全班修橋・轉乘挑戰'});return;}
+    if(STATIONS.includes(tile.id)){this.ask(room,'bridge',{}, {label:'全班修橋・材料搭配'});return;}
     if(type==='jail'){
       player.jailed=true;
       message(room,`🚔 ${player.name} 進入冒險監獄！下次輪到時可服刑一回合，或支付 ${JAIL_BAIL} 保釋，但當回合不能買房。`);
@@ -563,7 +563,7 @@ class GameManager {
       pending.selectedRoute=choice;
       if(this.waitingSpectators(room)){
         pending.submitted={correct,selectedIndex:choice};pending.expiresAt=Date.now()+BRIDGE_ESTIMATE_SECONDS*1000;
-        message(room,'🚧 '+player.name+' 選擇'+pending.question.options[choice]+'，全班開始估算抵達時間！');return;
+        message(room,'🚧 '+player.name+' 選擇'+pending.question.options[choice]+'，全班開始計算材料組合數！');return;
       }
     }
     if(!timedOut&&this.waitingSpectators(room)){
@@ -621,9 +621,9 @@ class GameManager {
       const credits=bridgeContributors+Number(correct&&!player.isBot);
       b.progress=Math.min(b.goal,b.progress+credits);
       const chosen=pending.selectedRoute===undefined?null:q.routes[pending.selectedRoute];
-      b.last={id:randomUUID(),kind:'build',playerId:player.id,playerName:player.name,route:chosen?.name||null,icon:chosen?.icon||'🚧',minutes:chosen?.minutes??null,estimateExplanation:pending.estimate?.explanation||null,added:b.progress-before,unlocked:before<b.goal&&b.progress===b.goal,questionId:q.id,at:Date.now()};
+      b.last={id:randomUUID(),kind:'build',playerId:player.id,playerName:player.name,route:chosen?.name||null,icon:chosen?.icon||'🚧',count:chosen?.count??null,estimateExplanation:pending.estimate?.explanation||null,added:b.progress-before,unlocked:before<b.goal&&b.progress===b.goal,questionId:q.id,at:Date.now()};
       room.lastResult.bridge=b.last;
-      if(correct)changeCash(room,player,65+room.bonusStage*15,'轉乘挑戰');
+      if(correct)changeCash(room,player,65+room.bonusStage*15,'材料搭配挑戰');
       message(room,'🚧 全班修橋：'+(b.progress-before)+' 段新橋面，進度 '+b.progress+'/'+b.goal+(b.last.unlocked?'！捷徑正式開通！':'，進度保留。'));
       this.beginBetween(room);return;
     }
